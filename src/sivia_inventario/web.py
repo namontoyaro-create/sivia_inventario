@@ -908,9 +908,79 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
     interpretacion = interpretar_instruccion(transcripcion)
     if interpretacion.tipo == "aclaracion":
         return contexto_voz(request, transcripcion=transcripcion, respuesta=interpretacion.mensaje)
+    if interpretacion.tipo == "consulta_general":
+        if interpretacion.operacion == "movimientos":
+            movimientos = listar_movimientos()
+            if not movimientos:
+                respuesta = "No hay movimientos registrados."
+            else:
+                detalles = "; ".join(f"{m['operacion']} de {m['cantidad']} de {m['producto']}" for m in movimientos[:3])
+                respuesta = f"Hay {len(movimientos)} movimientos. Los más recientes: {detalles}."
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_movimientos=movimientos[:5])
+        if interpretacion.operacion == "verificaciones":
+            sesiones = listar_sesiones_verificacion()
+            if not sesiones:
+                respuesta = "No hay verificaciones registradas."
+            else:
+                codigos = ", ".join(str(s["codigo"]) for s in sesiones[:3])
+                respuesta = f"Hay {len(sesiones)} verificaciones registradas. Las más recientes: {codigos}. Una captura no representa necesariamente todo el stock."
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_verificaciones=sesiones[:5])
+        if interpretacion.operacion == "alertas":
+            productos = listar_productos()
+            bajos = sum(0 < p.stock_registrado <= p.stock_minimo for p in productos)
+            agotados = sum(p.stock_registrado == 0 for p in productos)
+            diferencias = len(listar_alertas())
+            respuesta = f"Hay {bajos} productos con stock bajo, {agotados} agotados y {diferencias} diferencias de alcance confirmado."
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta)
+        productos = listar_productos()
+        if interpretacion.operacion == "productos":
+            cantidad = len(productos)
+            respuesta = f"Hay {cantidad} productos activos registrados en el catálogo."
+        elif interpretacion.operacion == "unidades":
+            cantidad = sum(producto.stock_registrado for producto in productos)
+            respuesta = f"Hay {cantidad} unidades registradas en total."
+        elif interpretacion.operacion == "categorias":
+            categorias = sorted({producto.familia for producto in productos if producto.familia})
+            if categorias:
+                respuesta = f"Hay {len(categorias)} categorías activas: " + ", ".join(categorias[:5]) + "."
+            else:
+                respuesta = "No hay categorías de productos activos registradas."
+        elif interpretacion.operacion == "catalogo":
+            if productos:
+                nombres = "; ".join(f"{p.producto} ({p.id})" for p in productos[:5])
+                respuesta = f"Hay {len(productos)} productos activos. " + ("Los primeros son: " if len(productos) > 5 else "Son: ") + nombres + "."
+            else:
+                respuesta = "No hay productos activos registrados en el catálogo."
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_productos=productos)
+        else:
+            agotados = interpretacion.operacion == "agotados"
+            seleccion = [producto for producto in productos if (
+                producto.stock_registrado == 0 if agotados
+                else 0 < producto.stock_registrado <= producto.stock_minimo
+            )]
+            etiqueta = "agotados" if agotados else "con stock bajo"
+            if seleccion:
+                detalles = "; ".join(
+                    f"{p.producto}, código {p.id}, {p.stock_registrado} unidades" for p in seleccion[:5]
+                )
+                respuesta = f"Productos {etiqueta}: {detalles}." + (f" Hay {len(seleccion)} en total." if len(seleccion) > 5 else "")
+            else:
+                respuesta = f"No hay productos activos {etiqueta}."
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_productos=seleccion)
+        return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta)
     coincidencias = buscar_productos_voz(interpretacion.termino_producto or "")
     if not coincidencias:
         return contexto_voz(request, transcripcion=transcripcion, respuesta="No se encontró ese producto.")
+    if interpretacion.tipo == "consulta_detalle":
+        if len(coincidencias) != 1:
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=f"Hay {len(coincidencias)} productos coincidentes. Indica el código o SKU para consultar los detalles de uno.", consulta_productos=coincidencias)
+        producto = coincidencias[0]
+        caracteristicas = [f"categoría {producto.familia}", f"presentación {producto.presentacion}"]
+        for nombre, valor in (("marca", producto.marca), ("modelo", producto.modelo), ("tamaño", producto.tamano)):
+            if valor:
+                caracteristicas.append(f"{nombre} {valor}")
+        respuesta = f"{producto.producto}, código {producto.id}: " + ", ".join(caracteristicas) + f". Precio de venta: S/ {producto.precio_venta:.2f}."
+        return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_productos=coincidencias)
     if interpretacion.tipo == "consulta":
         if len(coincidencias) == 1:
             producto = coincidencias[0]
@@ -1146,7 +1216,7 @@ async def analizar_verificacion(request: Request, evidencia: UploadFile | None =
         procedencia,
         _identidad_revision(request),
     )
-    return plantillas.TemplateResponse(request, "revision_verificacion.html", {"pagina": "verificar", "detectados": detectados, "desconocidas": desconocidas, "detecciones_bajas": bajas, "estado_resultado": estado_resultado, "evidencia_url": evidencia_url, "resultado_url": resultado_url, "revision_token": revision_token, "detector_nombre": detectores[detector]["nombre"], "procedencia": procedencia, "comparacion_modelos": comparacion_modelos, "resumen_yolo": resumen_yolo, "total_yolo": sum(item["cantidad"] for item in resumen_yolo), "productos_catalogo": [producto_contexto(producto) for producto in productos_activos], "aviso": "Predicciones reales del detector seleccionado. Las detecciones de baja confianza no se cuentan."})
+    return plantillas.TemplateResponse(request, "revision_verificacion.html", {"pagina": "verificar", "detectados": detectados, "desconocidas": desconocidas, "detecciones_bajas": bajas, "estado_resultado": estado_resultado, "evidencia_url": evidencia_url, "resultado_url": resultado_url, "revision_token": revision_token, "detector_nombre": detectores[detector]["nombre"], "procedencia": procedencia, "comparacion_modelos": comparacion_modelos, "resumen_yolo": resumen_yolo, "total_yolo": sum(item["cantidad"] for item in resumen_yolo), "conteo_requiere_revision": any(d.get("solapamiento_revision") or d.get("conflicto") for d in resultado["detecciones"]), "productos_catalogo": [producto_contexto(producto) for producto in productos_activos], "aviso": "Predicciones reales del detector seleccionado. Las detecciones de baja confianza no se cuentan."})
 
 
 @app.post("/verificar/guardar")

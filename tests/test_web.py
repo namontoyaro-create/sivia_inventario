@@ -62,7 +62,7 @@ def _configurar_verificacion_temporal(monkeypatch, tmp_path):
     monkeypatch.setattr(web, "RAIZ", tmp_path)
     monkeypatch.setattr(web, "CARPETA_EVIDENCIAS", evidencia.parent)
     monkeypatch.setattr(web, "inicializar_base_datos", lambda: inicializar_base_datos(base))
-    monkeypatch.setattr(web, "guardar_verificacion", lambda *args, **kwargs: repositorio.guardar_verificacion(*args, ruta=base, **kwargs))
+    monkeypatch.setattr(web, "guardar_verificacion", lambda *args, **kwargs: repositorio.guardar_verificacion(*args, ruta=base, raiz_evidencias=tmp_path, **kwargs))
     monkeypatch.setattr(web, "obtener_producto", lambda codigo: repositorio.obtener_producto(codigo, base))
     monkeypatch.setattr(web, "listar_productos_por_clase", lambda clase: repositorio.listar_productos_por_clase(clase, base))
     web.REVISIONES_PENDIENTES.clear()
@@ -529,6 +529,56 @@ def test_javascript_de_verificar_conserva_camara_captura_y_limpieza():
     assert "lienzo.toBlob" in script
     assert "formulario.requestSubmit()" in script
     assert "detenerCamara" in script
+
+
+def test_verificar_separa_galeria_de_captura_y_muestra_estado_real(monkeypatch):
+    from sivia_inventario import web
+    from html.parser import HTMLParser
+
+    class Controles(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.inputs = {}
+
+        def handle_starttag(self, tag, attrs):
+            datos = dict(attrs)
+            if tag == "input" and datos.get("id") in {"evidencia", "foto-dispositivo"}:
+                self.inputs[datos["id"]] = datos
+
+    monkeypatch.setattr(web, "detector_activo_contexto", lambda: {"nombre": "Modelo de prueba"})
+    monkeypatch.setattr(web, "inicializar_base_datos", lambda: None)
+    with TestClient(app) as cliente:
+        respuesta = cliente.get("/verificar")
+    controles = Controles()
+    controles.feed(respuesta.text)
+    assert "capture" not in controles.inputs["evidencia"]
+    assert controles.inputs["foto-dispositivo"]["capture"] == "environment"
+    from html import unescape
+    assert "Cámara inactiva" in unescape(respuesta.text)
+    assert 'id="indicador-camara" data-activa="no"' in respuesta.text
+    script = (ESTATICOS / "verificar.js").read_text(encoding="utf-8")
+    assert "window.isSecureContext" in script
+    assert "await video.play()" in script
+    assert "await esperarVideo()" in script
+    assert "seleccionarArchivo(fotoDispositivo, archivo)" in script
+
+
+def test_carga_evidencia_conserva_los_bytes_recibidos(tmp_path, monkeypatch):
+    import asyncio
+    from io import BytesIO
+    import cv2
+    import numpy as np
+    from fastapi import UploadFile
+    from sivia_inventario import web
+
+    monkeypatch.setattr(web, "CARPETA_EVIDENCIAS", tmp_path)
+    ok, imagen = cv2.imencode(".png", np.zeros((16, 16, 3), dtype=np.uint8))
+    assert ok
+    original = imagen.tobytes()
+    for nombre in ("laptop.png", "celular.png"):
+        archivo = UploadFile(file=BytesIO(original), filename=nombre)
+        ruta, _url = asyncio.run(web.guardar_evidencia(archivo))
+        assert (tmp_path / ruta.rsplit("/", 1)[-1]).read_bytes() == original
 
 
 def test_pruebas_tecnicas_conservan_selector_y_comparacion():

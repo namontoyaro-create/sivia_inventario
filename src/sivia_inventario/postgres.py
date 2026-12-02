@@ -53,9 +53,19 @@ def base_pruebas_postgres_autorizada() -> bool:
     """
     url = os.getenv("TEST_DATABASE_URL", "").strip()
     host_esperado = os.getenv("SIVIA_TEST_NEON_HOST", "").strip().lower()
-    if not url or not host_esperado:
+    if not url:
         return False
     try:
+        partes = urlsplit(url)
+        # No permitir parámetros libpq (dbname, host, service, etc.) que puedan
+        # redirigir una URL aparentemente local a otra base o servidor.
+        if (partes.scheme in {"postgresql", "postgres"}
+                and partes.hostname in {"127.0.0.1", "::1"}
+                and partes.path == "/sivia_pruebas"
+                and not partes.query and not partes.fragment):
+            return True
+        if not host_esperado:
+            return False
         host = host_postgres(url)
         return host.endswith(".neon.tech") and hmac.compare_digest(host, host_esperado)
     except RuntimeError:

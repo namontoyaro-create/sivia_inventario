@@ -138,11 +138,17 @@ def filtrar_detecciones(
             )
             deteccion["dudosa"] = deteccion["dudosa"] or deteccion["recuadro_anormal"]
         deteccion["conflicto"] = False
+        deteccion["solapamiento_revision"] = False
         conservadas.append(deteccion)
     for indice, deteccion in enumerate(conservadas):
         for otra in conservadas[indice + 1:]:
             if deteccion["clase"] != otra["clase"] and _iou(deteccion["xyxy"], otra["xyxy"]) >= 0.65:
                 deteccion["conflicto"] = otra["conflicto"] = True
+                deteccion["dudosa"] = otra["dudosa"] = True
+            elif deteccion["clase"] == otra["clase"] and _iou(deteccion["xyxy"], otra["xyxy"]) >= 0.30:
+                # Puede ser un duplicado o dos productos superpuestos. No se
+                # elimina ninguno sin poder distinguir esos dos casos.
+                deteccion["solapamiento_revision"] = otra["solapamiento_revision"] = True
                 deteccion["dudosa"] = otra["dudosa"] = True
     return conservadas
 
@@ -209,6 +215,15 @@ def reanalizar_caja_clavos_en_cuadricula(modelo, imagen, confianza: float, taman
                 if deteccion["clase"] != "caja_clavos":
                     continue
                 x_izq, y_arriba, x_der, y_abajo = deteccion["xyxy"]
+                # Un rectángulo que termina en un borde interior del recorte
+                # puede ser solo un fragmento de la misma caja. No se debe
+                # convertir cada cuadrante en una unidad independiente.
+                margen = max(2.0, min(x1 - x0, y1 - y0) * 0.01)
+                if ((columna > 0 and x_izq <= margen)
+                    or (columna < CUADRICULA_CAJA_CLAVOS - 1 and x_der >= x1 - x0 - margen)
+                    or (fila > 0 and y_arriba <= margen)
+                    or (fila < CUADRICULA_CAJA_CLAVOS - 1 and y_abajo >= y1 - y0 - margen)):
+                    continue
                 deteccion["xyxy"] = [x_izq + x0, y_arriba + y0, x_der + x0, y_abajo + y0]
                 deteccion["origen"] = "reanálisis por cuadrícula"
                 propuestas.append(deteccion)

@@ -39,6 +39,8 @@
       <div class="estado-operacion"><span>&#10024;</span><h3>Esperando una instrucci&#243;n</h3><p>Podr&#225;s consultar existencias o preparar una entrada o salida con confirmaci&#243;n humana.</p></div>
     {% endif %}
     {% if consulta_productos %}<section class="consulta-productos"><h3>Existencias consultadas</h3>{% for producto in consulta_productos %}<article><span>{% if producto.imagen_url %}<img src="{{ producto.imagen_url }}" alt="{{ producto.producto }}">{% else %}Sin imagen{% endif %}</span><div><strong>{{ producto.producto }}</strong><small>{{ producto.id }} &middot; {{ producto.presentacion }}</small></div><b>{{ producto.stock_registrado }}</b></article>{% endfor %}</section>{% endif %}
+    {% if consulta_movimientos %}<section class="consulta-productos"><h3>Últimos movimientos</h3>{% for movimiento in consulta_movimientos %}<article><div><strong>{{ movimiento.producto }}</strong><small>{{ movimiento.codigo_movimiento }} · {{ movimiento.operacion }} · {{ movimiento.confirmado_en }}</small></div><b>{{ movimiento.cantidad }}</b></article>{% endfor %}</section>{% endif %}
+    {% if consulta_verificaciones %}<section class="consulta-productos"><h3>Últimas verificaciones</h3>{% for verificacion in consulta_verificaciones %}<article><div><strong>{{ verificacion.codigo }}</strong><small>{{ verificacion.finalizada_en }} · {{ verificacion.alcance }}</small></div><b>{{ verificacion.objetos_confirmados }}</b></article>{% endfor %}</section>{% endif %}
   </aside>
 </section>
 

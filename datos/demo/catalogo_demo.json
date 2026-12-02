@@ -1,0 +1,78 @@
+{
+  "descripcion": "Catálogo académico de demostración. Todas las cantidades son ficticias y no representan el stock físico.",
+  "origen_stock": "simulado",
+  "productos": [
+    {
+      "codigo": "P001",
+      "nombre": "Clavos",
+      "categoria": "Fijaciones",
+      "presentacion": "Bolsa",
+      "unidad_conteo": "Cada bolsa visible",
+      "clase_ia": "bolsa_clavos",
+      "stock_ficticio": 30
+    },
+    {
+      "codigo": "P002",
+      "nombre": "Clavos",
+      "categoria": "Fijaciones",
+      "presentacion": "Caja",
+      "unidad_conteo": "Cada caja visible",
+      "clase_ia": "caja_clavos",
+      "stock_ficticio": 8
+    },
+    {
+      "codigo": "P003",
+      "nombre": "Candado",
+      "categoria": "Cerrajería",
+      "presentacion": "Unidad",
+      "unidad_conteo": "Cada candado visible",
+      "clase_ia": "candado",
+      "stock_ficticio": 20
+    },
+    {
+      "codigo": "P004",
+      "nombre": "Cerradura de sobreponer",
+      "categoria": "Cerrajería",
+      "presentacion": "Unidad",
+      "unidad_conteo": "Cada cerradura visible",
+      "clase_ia": "cerradura_sobreponer",
+      "stock_ficticio": 12
+    },
+    {
+      "codigo": "P005",
+      "nombre": "Tubería PVC",
+      "categoria": "Tuberías",
+      "presentacion": "Tubo",
+      "unidad_conteo": "Cada tubo visible",
+      "clase_ia": "tuberia_pvc",
+      "stock_ficticio": 25
+    },
+    {
+      "codigo": "P006",
+      "nombre": "Cemento",
+      "categoria": "Materiales de construcción",
+      "presentacion": "Bolsa",
+      "unidad_conteo": "Cada bolsa visible",
+      "clase_ia": "bolsa_cemento",
+      "stock_ficticio": 15
+    },
+    {
+      "codigo": "P007",
+      "nombre": "Disco de corte",
+      "categoria": "Abrasivos",
+      "presentacion": "Unidad",
+      "unidad_conteo": "Cada disco visible",
+      "clase_ia": "disco_corte",
+      "stock_ficticio": 40
+    },
+    {
+      "codigo": "P008",
+      "nombre": "Discos de corte",
+      "categoria": "Abrasivos",
+      "presentacion": "Caja",
+      "unidad_conteo": "Cada caja visible",
+      "clase_ia": "caja_discos_corte",
+      "stock_ficticio": 6
+    }
+  ]
+}

@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-import hashlib
 import math
 from pathlib import Path
 import re
@@ -10,6 +9,7 @@ from uuid import uuid4
 
 from sivia_inventario.base_datos import RAIZ, RUTA_BASE_DATOS, conectar
 from sivia_inventario.postgres import es_url_postgres, usa_postgres
+from sivia_inventario.seguridad_archivos import sha256_archivo_controlado
 from sivia_inventario.categorias import CATALOGO
 
 
@@ -296,7 +296,7 @@ def guardar_verificacion(nombre: str, evidencia_ruta: str, conteos: dict[str, in
                          ruta: Path = RUTA_BASE_DATOS, *, conteos_yolo: dict[str, int] | None = None,
                          detector: str = "manual", alcance: str = "captura parcial revisada por usuario",
                          alcance_confirmado: bool = False, evidencia_resultado: str | None = None,
-                         procedencia: str = "prueba_fisica") -> str:
+                         procedencia: str = "prueba_fisica", raiz_evidencias: Path | None = None) -> str:
     """Guarda conteo YOLO y conteo humano confirmado sin alterar existencias."""
     productos = listar_productos(ruta)
     por_id = {producto.id: producto for producto in productos}
@@ -322,6 +322,11 @@ def guardar_verificacion(nombre: str, evidencia_ruta: str, conteos: dict[str, in
         raise ValueError("No hay productos detectados y confirmados para guardar.")
     if not isinstance(alcance, str) or not alcance.strip():
         raise ValueError("Describe el alcance revisado de la captura.")
+    raiz_archivos = RAIZ if raiz_evidencias is None else Path(raiz_evidencias)
+    digest = sha256_archivo_controlado(
+        evidencia_ruta, raiz_archivos, "datos/evidencias",
+        extensiones={".jpg", ".jpeg", ".png", ".webp"},
+    )
     with conectar(ruta) as conexion:
         sesion = conexion.execute(
             "INSERT INTO sesiones_verificacion(nombre, alcance, estado, detector, alcance_confirmado, finalizada_en) "
@@ -334,8 +339,6 @@ def guardar_verificacion(nombre: str, evidencia_ruta: str, conteos: dict[str, in
             "UPDATE sesiones_verificacion SET codigo_verificacion=? WHERE id=?",
             (codigo, sesion_id),
         )
-        archivo = (Path(ruta).resolve().parent.parent / evidencia_ruta).resolve()
-        digest = hashlib.sha256(archivo.read_bytes()).hexdigest()
         captura = conexion.execute(
             "INSERT INTO capturas_verificacion(sesion_id, hash_imagen, ruta_evidencia, ruta_resultado, procedencia) VALUES (?,?,?,?,?)",
             (sesion_id, digest, evidencia_ruta, evidencia_resultado, procedencia),
@@ -378,7 +381,7 @@ def listar_verificaciones(ruta: Path = RUTA_BASE_DATOS) -> list[dict]:
 def listar_sesiones_verificacion(ruta: Path = RUTA_BASE_DATOS, *, fecha_desde: str | None = None,
                                  fecha_hasta: str | None = None,
                                  producto_id: str | None = None) -> list[dict]:
-    """Una fila por captura guardada, no una fila por cada producto."""
+    """Una fila por sesión; usa la primera captura como evidencia representativa."""
     condiciones: list[str] = []
     parametros: list[str] = []
     if fecha_desde:
@@ -396,12 +399,17 @@ def listar_sesiones_verificacion(ruta: Path = RUTA_BASE_DATOS, *, fecha_desde: s
     with conectar(ruta) as conexion:
         filas = conexion.execute(
             "SELECT s.id, COALESCE(s.codigo_verificacion, printf('VER-%04d', s.id)) AS codigo, "
-            "s.finalizada_en, s.detector, s.alcance, s.alcance_confirmado, c.ruta_evidencia, c.ruta_resultado, c.procedencia, COUNT(v.id) AS productos_detectados, "
-            "COALESCE(SUM(v.cantidad_yolo), 0) AS objetos_yolo, COALESCE(SUM(v.cantidad_detectada), 0) AS objetos_confirmados, "
-            "SUM(CASE WHEN v.estado='requiere_revision' THEN 1 ELSE 0 END) AS diferencias "
-            "FROM sesiones_verificacion s LEFT JOIN capturas_verificacion c ON c.sesion_id=s.id "
-            "LEFT JOIN verificaciones v ON v.sesion_id=s.id AND v.cantidad_detectada > 0 "
-            f"{where} GROUP BY s.id ORDER BY s.id DESC",
+            "s.finalizada_en, s.detector, s.alcance, s.alcance_confirmado, c.ruta_evidencia, c.ruta_resultado, c.procedencia, "
+            "COALESCE(v.productos_detectados, 0) AS productos_detectados, "
+            "COALESCE(v.objetos_yolo, 0) AS objetos_yolo, COALESCE(v.objetos_confirmados, 0) AS objetos_confirmados, "
+            "COALESCE(v.diferencias, 0) AS diferencias "
+            "FROM sesiones_verificacion s LEFT JOIN capturas_verificacion c ON c.id=("
+            "SELECT MIN(c2.id) FROM capturas_verificacion c2 WHERE c2.sesion_id=s.id) "
+            "LEFT JOIN (SELECT sesion_id, COUNT(id) AS productos_detectados, "
+            "SUM(cantidad_yolo) AS objetos_yolo, SUM(cantidad_detectada) AS objetos_confirmados, "
+            "SUM(CASE WHEN estado='requiere_revision' THEN 1 ELSE 0 END) AS diferencias "
+            "FROM verificaciones WHERE cantidad_detectada > 0 GROUP BY sesion_id) v ON v.sesion_id=s.id "
+            f"{where} ORDER BY s.id DESC",
             parametros,
         ).fetchall()
     return [dict(fila) for fila in filas]

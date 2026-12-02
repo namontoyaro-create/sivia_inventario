@@ -86,6 +86,29 @@ def test_primer_administrador_es_unico_y_conserva_roles(tmp_path):
         crear_primer_administrador("otro.admin", "Otro Admin", "ClaveSegura10", ruta)
 
 
+def test_configuracion_inicial_simultanea_sqlite_solo_crea_un_usuario(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from sivia_inventario.autenticacion import listar_usuarios
+
+    ruta = tmp_path / "pruebas.db"
+    inicializar_base_datos(ruta)
+    barrera = Barrier(2)
+
+    def crear(numero):
+        barrera.wait(timeout=10)
+        try:
+            crear_primer_administrador(f"admin.{numero}", "Administrador prueba", "ClaveSegura10", ruta)
+            return "creado"
+        except ValueError:
+            return "rechazado"
+
+    with ThreadPoolExecutor(max_workers=2) as ejecutor:
+        resultados = list(ejecutor.map(crear, (1, 2)))
+    assert sorted(resultados) == ["creado", "rechazado"]
+    assert len(listar_usuarios(ruta)) == 1
+
+
 def test_solicitud_de_cuenta_no_crea_ni_activa_un_usuario(tmp_path):
     ruta = tmp_path / "sivia.db"
     inicializar_base_datos(ruta)

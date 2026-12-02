@@ -9,6 +9,7 @@ import secrets
 from pathlib import Path
 
 from sivia_inventario.base_datos import RUTA_BASE_DATOS, conectar
+from sivia_inventario.postgres import es_url_postgres, usa_postgres
 
 ROLES = ("administrador", "operador", "auditor")
 NOMBRES_ROL = {
@@ -94,15 +95,16 @@ def crear_usuario(usuario: str, nombre: str, rol: str, contrasena: str,
 
 def crear_primer_administrador(usuario: str, nombre: str, contrasena: str,
                                ruta: Path = RUTA_BASE_DATOS) -> Usuario:
-    """Crea el único administrador inicial bajo un bloqueo SQLite.
-
-    La comprobación y la inserción comparten una transacción inmediata para
-    impedir que dos solicitudes públicas creen administradores simultáneos.
-    """
+    """Serializa la configuración inicial y verifica usuarios dentro del bloqueo."""
     usuario, nombre = _validar(usuario, nombre, "administrador", contrasena)
     sal = secrets.token_bytes(16)
     with conectar(ruta) as conexion:
-        conexion.execute("BEGIN IMMEDIATE")
+        if es_url_postgres(ruta) or (ruta == RUTA_BASE_DATOS and usa_postgres()):
+            # Bloquea también inserciones de usuarios por otras transacciones.
+            # Se libera al confirmar o revertir la transacción de conectar().
+            conexion.execute("LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE")
+        else:
+            conexion.execute("BEGIN IMMEDIATE")
         if conexion.execute("SELECT 1 FROM usuarios LIMIT 1").fetchone():
             raise ValueError("La configuración inicial ya fue completada.")
         cursor = conexion.execute(

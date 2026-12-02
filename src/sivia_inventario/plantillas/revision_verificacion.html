@@ -11,21 +11,22 @@
 
 {% if comparacion_modelos %}<section class="panel comparacion-modelos"><h2>Comparaci&oacute;n t&eacute;cnica de modelos</h2><p>La comparaci&oacute;n es experimental y no modifica el inventario.</p><div>{% for modelo in comparacion_modelos %}<article><h3>{{ modelo.nombre }}</h3><strong>{{ modelo.total }}</strong> objeto(s) por encima de 40%.</article>{% endfor %}</div></section>{% endif %}
 
-{% if resumen_yolo %}<section class="panel resumen-deteccion"><div><h2>Conteo autom&aacute;tico de YOLO</h2><p><strong>{{ total_yolo }}</strong> objeto(s) detectado(s) por encima de 40%, despu&eacute;s de filtrar cajas duplicadas de la misma clase.</p></div><span class="badge normal">Predicci&oacute;n real</span></section>{% endif %}
+{% if resumen_yolo %}<section class="panel resumen-deteccion"><div><h2>Conteo autom&aacute;tico de YOLO</h2><p><strong>{{ total_yolo }}</strong> {% if conteo_requiere_revision %}predicciones provisionales{% else %}objeto(s) detectado(s){% endif %} por encima de 40%, despu&eacute;s de filtrar cajas duplicadas de la misma clase.</p></div><span class="badge normal">Predicci&oacute;n real</span></section>{% endif %}
+{% if conteo_requiere_revision %}<p class="aviso" role="alert"><strong>Conteo requiere revisión manual</strong>. Hay recuadros superpuestos que podrían representar el mismo producto o productos distintos. La cantidad automática es provisional; revisa cada objeto antes de confirmar.</p>{% endif %}
 
 <section class="revision resultado-ia-layout">
-  <div class="panel evidencia evidencia-yolo"><header class="cabecera-panel"><div><span class="icono-panel">&#128247;</span><h2>Evidencia analizada</h2></div><span class="badge categoria">{{ total_yolo|default(0) }} objetos</span></header><img src="{{ resultado_url }}" alt="Recuadros de detecci&oacute;n YOLO"><p><a href="{{ evidencia_url }}" target="_blank">Ver evidencia original</a>. Los recuadros corresponden a predicciones reales y requieren revisi&oacute;n humana.</p></div>
+  <div class="panel evidencia evidencia-yolo"><header class="cabecera-panel"><div><span class="icono-panel">&#128247;</span><h2>Evidencia analizada</h2></div><span class="badge categoria">{{ total_yolo|default(0) }} {% if conteo_requiere_revision %}predicciones{% else %}objetos{% endif %}</span></header><img src="{{ resultado_url }}" alt="Recuadros de detecci&oacute;n YOLO"><p><a href="{{ evidencia_url }}" target="_blank">Ver evidencia original</a>. Los recuadros corresponden a predicciones reales y requieren revisi&oacute;n humana.</p></div>
 
   {% if detectados %}
   <form class="panel tabla revision-tabla resultados-confirmacion" method="post" action="/verificar/guardar">
     <input type="hidden" name="revision_token" value="{{ revision_token }}">
-    <header class="cabecera-panel"><div><span class="icono-panel">&#10040;</span><h2>Productos detectados</h2></div><span class="badge normal">{{ total_yolo }} detectados</span></header>
+    <header class="cabecera-panel"><div><span class="icono-panel">&#10040;</span><h2>Productos detectados</h2></div><span class="badge normal">{{ total_yolo }} {% if conteo_requiere_revision %}predicciones{% else %}detectados{% endif %}</span></header>
     <p class="instruccion-confirmacion">El conteo de YOLO se conserva como evidencia. Confirma, reclasifica o deja sin confirmar cada recuadro antes de guardar.</p>
     <div class="tarjetas-resultados">
       {% for fila in resumen_yolo %}<article class="tarjeta-resultado">
         {% if fila.referencia_catalogo and fila.referencia_catalogo.imagen_url %}<img src="{{ fila.referencia_catalogo.imagen_url }}" alt="Referencia de {{ fila.clase_ia }}">{% else %}<span class="foto-sin-imagen">Sin imagen</span>{% endif %}
         <div><strong>{% if fila.referencia_catalogo %}{{ fila.referencia_catalogo.producto }}{% else %}{{ fila.clase_ia }}{% endif %}</strong><small>Clase IA: {{ fila.clase_ia }}</small><small>Confianza media: {{ '%.1f'|format(fila.confianza_promedio * 100) }}%</small>{% if fila.dudosas %}<small class="texto-dudoso">{{ fila.dudosas }} detecci&oacute;n(es) requiere(n) revisi&oacute;n</small>{% endif %}</div>
-        <b class="cantidad-resultado">{{ fila.cantidad }}<small>unidad{{ '' if fila.cantidad == 1 else 'es' }}</small></b>
+        <b class="cantidad-resultado">{{ fila.cantidad }}<small>{% if conteo_requiere_revision %}predicci&oacute;n{% if fila.cantidad != 1 %}es{% endif %}{% else %}unidad{{ '' if fila.cantidad == 1 else 'es' }}{% endif %}</small></b>
       </article>{% endfor %}
     </div>
     <div class="tabla-objetos"><table><thead><tr><th>Objeto YOLO</th><th>Producto exacto</th><th>Datos del cat&aacute;logo</th><th>Confianza</th></tr></thead><tbody>

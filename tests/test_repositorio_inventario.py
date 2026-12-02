@@ -2,6 +2,32 @@ import pytest
 from sivia_inventario.base_datos import inicializar_base_datos
 from sivia_inventario.repositorio_inventario import (MovimientoNoDisponible, actualizar_producto, buscar_productos_global, confirmar_movimiento, crear_producto, crear_solicitud_movimiento, eliminar_producto, es_ean13_valido, guardar_verificacion, listar_alertas, listar_alertas_discrepancia_recurrente_ia, listar_alertas_salida_inusual, listar_movimientos, listar_sesiones_verificacion, obtener_producto, obtener_sesion_verificacion, resumen_dashboard)
 
+_guardar_verificacion = guardar_verificacion
+
+
+def guardar_verificacion(*args, **kwargs):
+    """Separa explícitamente la raíz temporal de la conexión SQLite de prueba."""
+    ruta = kwargs.get("ruta", args[4] if len(args) > 4 else None)
+    if ruta is not None:
+        kwargs.setdefault("raiz_evidencias", ruta.parent.parent)
+    return _guardar_verificacion(*args, **kwargs)
+
+
+def test_evidencia_se_resuelve_independiente_de_base_y_rechaza_rutas_externas(tmp_path):
+    ruta = tmp_path / "otra_ubicacion" / "prueba.db"
+    raiz = tmp_path / "archivos_autorizados"
+    evidencia = raiz / "datos" / "evidencias" / "captura.jpg"
+    evidencia.parent.mkdir(parents=True)
+    evidencia.write_bytes(b"imagen ficticia")
+    inicializar_base_datos(ruta)
+    codigo = _guardar_verificacion(
+        "Prueba", "datos/evidencias/captura.jpg", {"P003": 1}, ruta=ruta, raiz_evidencias=raiz,
+    )
+    assert obtener_sesion_verificacion(codigo, ruta)["productos"][0]["cantidad_detectada"] == 1
+    with pytest.raises(ValueError):
+        _guardar_verificacion("Prueba", "datos/evidencias/../fuera.jpg", {"P003": 1}, ruta=ruta, raiz_evidencias=raiz)
+    assert len(listar_sesiones_verificacion(ruta)) == 1
+
 def test_crea_y_actualiza_producto_persistente(tmp_path):
     ruta=tmp_path/"sivia.db"; inicializar_base_datos(ruta)
     crear_producto("P900","Producto demo","Prueba","candado","Unidad",7,ruta)
@@ -216,6 +242,34 @@ def test_dashboard_cuenta_sesiones_y_filtros_del_historial_sin_tocar_stock(tmp_p
     assert len(listar_sesiones_verificacion(ruta, producto_id="P003")) == 1
     assert not listar_sesiones_verificacion(ruta, producto_id="P005")
     assert obtener_producto("P003", ruta).stock_registrado == stock_inicial
+
+
+def test_historial_varias_capturas_no_duplica_totales(tmp_path):
+    from sivia_inventario.base_datos import conectar
+
+    ruta = tmp_path / "datos" / "sivia.db"
+    evidencia = tmp_path / "datos" / "evidencias" / "primera.jpg"
+    evidencia.parent.mkdir(parents=True)
+    evidencia.write_bytes(b"evidencia ficticia")
+    inicializar_base_datos(ruta)
+    codigo = guardar_verificacion(
+        "Prueba", "datos/evidencias/primera.jpg", {"P003": 2, "P004": 3},
+        ruta=ruta, conteos_yolo={"P003": 1, "P004": 4},
+    )
+    with conectar(ruta) as conexion:
+        sesion_id = conexion.execute("SELECT id FROM sesiones_verificacion WHERE codigo_verificacion=?", (codigo,)).fetchone()[0]
+        conexion.execute(
+            "INSERT INTO capturas_verificacion(sesion_id,hash_imagen,ruta_evidencia,procedencia) VALUES (?,?,?,?)",
+            (sesion_id, "otra-huella", "datos/evidencias/segunda.jpg", "prueba_fisica"),
+        )
+
+    sesiones = listar_sesiones_verificacion(ruta)
+    assert len(sesiones) == 1
+    assert sesiones[0]["codigo"] == codigo
+    assert sesiones[0]["ruta_evidencia"] == "datos/evidencias/primera.jpg"
+    assert sesiones[0]["productos_detectados"] == 2
+    assert sesiones[0]["objetos_yolo"] == 5
+    assert sesiones[0]["objetos_confirmados"] == 5
 
 
 def test_busqueda_global_encuentra_nombre_codigo_sku_y_barras(tmp_path):

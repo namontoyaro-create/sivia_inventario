@@ -1,0 +1,161 @@
+{
+  "experimental": true,
+  "validado_para_inventario": false,
+  "modelo": "ferreteria_v2_20261013_021350_326502.pt",
+  "sha256_modelo": "40001a8c56ea9362b36bdda62b965ae8f2d3ff04edc8cf4632b1f25327a8bb57",
+  "ultralytics": "8.4.171",
+  "torch": "2.14.1+cpu",
+  "epocas_solicitadas": 40,
+  "tamano": 320,
+  "batch": 4,
+  "nbs": 4,
+  "optimizer": "AdamW",
+  "lr0": 0.001,
+  "dataset": {
+    "experimental": true,
+    "imagenes": {
+      "train": 48,
+      "val": 21
+    },
+    "objetos": {
+      "train": {
+        "bolsa_clavos": 9,
+        "caja_clavos": 5,
+        "candado": 21,
+        "cerradura_sobreponer": 6,
+        "tuberia_pvc": 4,
+        "bolsa_cemento": 4,
+        "disco_corte": 15,
+        "caja_discos_corte": 7
+      },
+      "val": {
+        "bolsa_clavos": 4,
+        "caja_clavos": 3,
+        "candado": 11,
+        "cerradura_sobreponer": 2,
+        "tuberia_pvc": 5,
+        "bolsa_cemento": 1,
+        "disco_corte": 1,
+        "caja_discos_corte": 3
+      },
+      "test": {
+        "bolsa_clavos": 0,
+        "caja_clavos": 0,
+        "candado": 0,
+        "cerradura_sobreponer": 0,
+        "tuberia_pvc": 0,
+        "bolsa_cemento": 0,
+        "disco_corte": 0,
+        "caja_discos_corte": 0
+      }
+    },
+    "excluidas": [
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_02.jpg",
+        "motivo": "Almacén con numerosos extremos pequeños y ocluidos; requiere anotación especializada por unidad."
+      },
+      {
+        "archivo": "datos/imagenes/caja_clavos/caja_clavos_06.jpg",
+        "motivo": "Composición de varias cajas; una sola caja no representa las unidades visibles."
+      },
+      {
+        "archivo": "datos/imagenes/caja_clavos/caja_clavos_09.jpg",
+        "motivo": "Fotografía de estantería con varias cajas pequeñas y ocluidas."
+      },
+      {
+        "archivo": "datos/imagenes/cerradura_sobreponer/cerradura_sobreponer_09.jpg",
+        "motivo": "Infografía de producto; no se delimitó la cerradura física de forma fiable."
+      },
+      {
+        "archivo": "datos/imagenes/cerradura_sobreponer/cerradura_sobreponer_10.jpg",
+        "motivo": "Herrajes de puerta, no una cerradura de sobreponer identificable."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_04.jpg",
+        "motivo": "Collage de tuberías y accesorios; no permite contar tubos individualmente."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_05.jpg",
+        "motivo": "Atados de muchos tubos: faltan límites individuales verificables."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_06.jpg",
+        "motivo": "Grupo de tubos superpuestos; el conteo individual no es fiable."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_07.jpg",
+        "motivo": "Estantería con numerosos tubos; requiere anotación especializada por unidad."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_08.jpg",
+        "motivo": "Collage de estanterías con múltiples tubos."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_09.jpg",
+        "motivo": "Almacén con numerosos tubos y oclusiones."
+      },
+      {
+        "archivo": "datos/imagenes/tuberia_pvc/tuberia_pvc_10.jpg",
+        "motivo": "Pallet con numerosos tubos; no se delimitan unidades individuales."
+      },
+      {
+        "archivo": "datos/imagenes/bolsa_cemento/bolsa_cemento_05.jpg",
+        "motivo": "Pila de bolsas: las unidades individuales no están delimitadas."
+      },
+      {
+        "archivo": "datos/imagenes/bolsa_cemento/bolsa_cemento_06.jpg",
+        "motivo": "Pallet con múltiples bolsas: no permite verificar el conteo por unidad."
+      },
+      {
+        "archivo": "datos/imagenes/bolsa_cemento/bolsa_cemento_07.jpg",
+        "motivo": "Pila de bolsas parcialmente ocluidas; no hay cajas fiables por unidad."
+      },
+      {
+        "archivo": "datos/imagenes/bolsa_cemento/bolsa_cemento_08.jpg",
+        "motivo": "Varias bolsas superpuestas: el conteo individual no se puede confirmar."
+      },
+      {
+        "archivo": "datos/imagenes/bolsa_cemento/bolsa_cemento_10.jpg",
+        "motivo": "Grupo de bolsas superpuestas: faltan límites verificables por unidad."
+      },
+      {
+        "archivo": "datos/imagenes/disco_corte/disco_corte_05.jpg",
+        "motivo": "Pila de discos: faltan cajas individuales para el conteo."
+      },
+      {
+        "archivo": "datos/imagenes/disco_corte/disco_corte_06.jpg",
+        "motivo": "Conjunto de discos superpuestos; no hay conteo verificable por unidad."
+      },
+      {
+        "archivo": "datos/imagenes/disco_corte/disco_corte_07.jpg",
+        "motivo": "Catálogo con varios discos diferentes; no se anotaron todas las unidades."
+      },
+      {
+        "archivo": "datos/imagenes/disco_corte/disco_corte_08.jpg",
+        "motivo": "Infografía de nueve tipos de discos. Incluye sierras, discos flap y discos de desbaste; son ilustraciones y no unidades físicas para conteo."
+      },
+      {
+        "archivo": "datos/imagenes/caja_discos_corte/caja_discos_corte_06.jpg",
+        "motivo": "Montaje comercial: el maletín Bosch no demuestra ser una caja de discos del catálogo y los discos inferiores están solapados. No permite un conteo físico confiable."
+      },
+      {
+        "archivo": "datos/imagenes/caja_discos_corte/caja_discos_corte_08.jpg",
+        "motivo": "Copia idéntica de otra imagen del manifiesto; se conserva, pero no se duplica en entrenamiento."
+      }
+    ],
+    "propuestas_pendientes": [],
+    "advertencias": [
+      "Dataset piloto: no acredita precisión ni conteo fiable en un almacén.",
+      "No existe conjunto de prueba independiente.",
+      "Revisar procedencia de imágenes y añadir escenas reales, variadas y mezcladas."
+    ],
+    "sha256_manifiesto": "a3f2cdc37ff195fb7ba0f4fecb00dfee9c9f40dcbb5013af3f47ca3bb879c4ed"
+  },
+  "metricas_validacion_piloto": {
+    "metrics/precision(B)": 0.9122134389240476,
+    "metrics/recall(B)": 0.6793121887219821,
+    "metrics/mAP50(B)": 0.8312549372906373,
+    "metrics/mAP50-95(B)": 0.6191253582245828
+  },
+  "entrenamiento": "resultados\\entrenamiento\\v2_20261013_021350_326502"
+}

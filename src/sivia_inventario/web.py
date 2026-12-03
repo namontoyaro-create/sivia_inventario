@@ -793,6 +793,20 @@ def nuevo(request: Request):
     return formulario(request, "Nuevo producto", "/inventario/nuevo")
 
 
+@app.get("/inventario/buscar-codigo-barras")
+def buscar_codigo_barras(codigo: str = ""):
+    if not codigo.isascii() or not codigo.isdigit() or not 8 <= len(codigo) <= 14:
+        return JSONResponse({"error": "Introduce un código de barras de 8 a 14 dígitos."}, status_code=400)
+    producto = next((p for p in listar_productos() if p.codigo_barras == codigo), None)
+    if not producto:
+        return JSONResponse({"encontrado": False})
+    return JSONResponse({"encontrado": True, "producto": {
+        "id": producto.id, "nombre": producto.producto, "categoria": producto.familia,
+        "presentacion": producto.presentacion, "proveedor": producto.proveedor,
+        "precio_compra": producto.precio_compra, "precio_venta": producto.precio_venta,
+    }})
+
+
 @app.post("/inventario/nuevo")
 async def guardar_nuevo(request: Request, codigo: str = Form(), producto: str = Form(), categoria: str = Form(), categoria_ia: str = Form(), presentacion: str = Form(), stock_registrado: str = Form(), descripcion: str = Form(""), fotografia: UploadFile | None = File(None), sku: str = Form(""), marca: str = Form(""), modelo: str = Form(""), tamano: str = Form(""), codigo_producto: str = Form(""), codigo_barras: str = Form(""), proveedor: str = Form(""), precio_compra: str = Form("0"), precio_venta: str = Form("0"), stock_minimo: str = Form("0"), unidad_medida: str = Form("unidad"), estado_producto: str = Form("activo")):
     valores = {"codigo": codigo, "producto": producto, "categoria": categoria, "categoria_ia": categoria_ia,

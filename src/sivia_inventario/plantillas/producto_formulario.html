@@ -21,6 +21,7 @@
         <label>Código interno *<input id="codigo" name="codigo" value="{{ valores.codigo|default('') }}" {% if bloqueado %}readonly{% endif %} required></label>
         <label>SKU alternativo<input name="sku" maxlength="40" value="{{ valores.sku|default('') or '' }}" placeholder="Ej. CAD-50-FOR"></label>
         <label>Código de barras<input name="codigo_barras" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14" value="{{ valores.codigo_barras|default('') or '' }}" placeholder="EAN o UPC"></label>
+        {% if not bloqueado %}<p id="resultado-codigo-barras" class="campo-ancho" role="status" aria-live="polite"></p><a id="entrada-producto-existente" class="boton secundario" href="/movimientos" hidden>Registrar entrada</a>{% endif %}
         <label>Nombre del producto *<input id="producto" name="producto" value="{{ valores.producto|default('') }}" required></label>
         <label class="campo-ancho">Descripción <span>(opcional)</span><textarea id="descripcion" name="descripcion" maxlength="200" placeholder="Ejemplo: Candado de 50 mm, marca Forte.">{{ valores.descripcion|default('') }}</textarea></label>
       </section>

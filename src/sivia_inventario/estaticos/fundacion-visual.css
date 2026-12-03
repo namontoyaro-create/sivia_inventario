@@ -14,3 +14,5 @@
 /* Paleta común de SIVIA: azul marino, crema, verde y dorado. */
 body{background:#f7f2eb;color:#092239}.barra-lateral{background:#062538}.barra-lateral nav a.activo{background:#007e6d}.boton.primario{background:#007e6d;border-color:#007e6d}.dashboard-title h1{color:#092239}.metric-icon,.metric-card .icono-sistema{color:#ad7c25}.card,.metric-card,.panel{border-color:#e8dfd2}@media(max-width:700px){.navegacion-movil{background:#062538;border-color:#062538}.navegacion-movil a{color:#fff}.navegacion-movil a.activo{color:#e2b14c}}
 .marca b,.avatar-usuario{background:#007e6d}.barra-lateral nav a.activo,.barra-lateral nav .activo{background:#007e6d}.boton.primario,.boton-analizar{background:#007e6d;border-color:#007e6d}.barra-lateral nav a:hover{background:#075b55}
+/* Las tarjetas sin actividad no necesitan mantener el alto de los gráficos. */
+.dashboard-middle,.dashboard-bottom{align-items:start}.dashboard-middle .chart-empty{height:auto;min-height:74px;padding:12px}.dashboard-bottom .empty-state.compact{min-height:0;padding:12px 4px}.dashboard-middle .chart-empty p,.dashboard-bottom .empty-state.compact p{margin:4px 0}

@@ -845,3 +845,69 @@ def test_reenvio_verificacion_no_duplica_guardado(tmp_path, monkeypatch):
         b = cliente.post('/verificar/guardar', data=_formulario_verificacion(token), follow_redirects=False)
     assert a.status_code == b.status_code == 303
     assert len(repo.listar_sesiones_verificacion(base)) == 1
+
+def test_correccion_incompleta_vuelve_a_revision_y_conserva_campos(tmp_path, monkeypatch):
+    import sivia_inventario.web as web
+    import sivia_inventario.repositorio_inventario as repo
+    base, _, _, token = _configurar_verificacion_temporal(monkeypatch, tmp_path)
+    identificador = web.SERIALIZADOR_REVISION_PENDIENTE.loads(token)['id']
+    web.REVISIONES_PENDIENTES[identificador]['contexto'] = {
+        'pagina': 'verificar', 'revision_token': token, 'detectados': [{'id': 1, 'clase_ia': 'candado', 'confianza': .8, 'compatibles': []}],
+        'productos_catalogo': [{'id': 'P003', 'producto': 'Candado', 'presentacion': 'Unidad'}],
+        'resultado_url': '/evidencias/captura.jpg', 'evidencia_url': '/evidencias/captura.jpg',
+        'procedencia': 'prueba_fisica', 'total_yolo': 1, 'resumen_yolo': [], 'detector_nombre': 'Prueba',
+    }
+    datos = _formulario_verificacion(token)
+    datos.update({'producto_manual': 'P003', 'cantidad_manual': '', 'alcance': 'Estante A'})
+    with TestClient(app) as cliente:
+        r = cliente.post('/verificar/guardar', data=datos, follow_redirects=False)
+        assert r.status_code == 303 and '/verificar/revision?' in r.headers['location']
+        pagina = cliente.get(r.headers['location'])
+        assert pagina.status_code == 200 and 'Indica la cantidad.' in pagina.text
+        assert '/evidencias/captura.jpg' in pagina.text and 'Estante A' in pagina.text
+        assert 'value="P003" selected' in pagina.text
+        assert len(repo.listar_sesiones_verificacion(base)) == 0
+        datos['cantidad_manual'] = '4'
+        guardada = cliente.post('/verificar/guardar', data=datos, follow_redirects=False)
+        assert guardada.status_code == 303
+        repetida = cliente.post('/verificar/guardar', data=datos, follow_redirects=False)
+        assert repetida.status_code == 303
+    assert len(repo.listar_sesiones_verificacion(base)) == 1
+    assert repo.obtener_producto('P003', base).stock_registrado == 20
+
+def test_movimientos_confirmacion_reenvio_y_consulta_aislados(tmp_path, monkeypatch):
+    import sivia_inventario.web as web
+    import sivia_inventario.repositorio_inventario as repo
+    base = tmp_path / 'movimientos.db'
+    monkeypatch.setenv('SIVIA_SIN_AUTENTICACION', '1')
+    from sivia_inventario.base_datos import inicializar_base_datos
+    inicializar_base_datos(base)
+    monkeypatch.setattr(web, 'inicializar_base_datos', lambda: None)
+    monkeypatch.setattr(web, 'confirmar_movimiento', lambda token: repo.confirmar_movimiento(token, base))
+    monkeypatch.setattr(web, 'listar_movimientos', lambda: repo.listar_movimientos(base))
+    solicitud = repo.crear_solicitud_movimiento('entrada de dos candados', 'entrada', 2, 'P003', base)
+    with TestClient(app) as cliente:
+        primero = cliente.post('/asistente-voz/confirmar', data={'token': solicitud['token']})
+        segundo = cliente.post('/asistente-voz/confirmar', data={'token': solicitud['token']})
+        listado = cliente.get('/movimientos')
+    assert primero.status_code == segundo.status_code == listado.status_code == 200
+    assert 'ya estaba registrado' in segundo.text, re.findall(r'<p[^>]*>(.*?)</p>', segundo.text)
+    assert len(repo.listar_movimientos(base)) == 1
+    assert repo.obtener_producto('P003', base).stock_registrado == 22
+
+def test_guardado_redirige_a_historial_sin_reenvio_ni_mensaje_falso(tmp_path, monkeypatch):
+    import sivia_inventario.web as web
+    import sivia_inventario.repositorio_inventario as repo
+    base, _, _, token = _configurar_verificacion_temporal(monkeypatch, tmp_path)
+    monkeypatch.setattr(web, 'listar_sesiones_verificacion', lambda **kw: repo.listar_sesiones_verificacion(base, **kw))
+    monkeypatch.setattr(web, 'listar_productos', lambda: repo.listar_productos(base))
+    with TestClient(app) as cliente:
+        falso = cliente.get('/historial?mensaje=guardado')
+        assert 'registrada correctamente' not in falso.text
+        r = cliente.post('/verificar/guardar', data=_formulario_verificacion(token), follow_redirects=False)
+        assert r.status_code == 303
+        pagina = cliente.get(r.headers['location'])
+        assert 'registrada correctamente' in pagina.text
+        recarga = cliente.get(r.headers['location'])
+        assert 'registrada correctamente' not in recarga.text
+        assert len(repo.listar_sesiones_verificacion(base)) == 1

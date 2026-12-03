@@ -3,7 +3,7 @@
 {% block contenido %}
 <p class="sobretitulo">Evidencia y resultados</p>
 <section class="titulo-pagina"><div><h1>Historial de verificaciones</h1><p>Consulta verificaciones confirmadas y abre su evidencia.</p></div><a class="boton primario" href="/verificar">Nueva verificaci&oacute;n</a></section>
-{% if mensaje == 'guardado' %}<div class="mensaje-exito">Verificaci&oacute;n guardada correctamente. El stock registrado no fue modificado.</div>{% endif %}
+{% if mensaje == 'guardado' %}<div class="mensaje-exito">Verificaci&oacute;n registrada correctamente. El stock registrado no fue modificado.</div>{% endif %}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 <form class="panel filtros filtros-historial" method="get" action="/historial">
   <label for="fecha-desde">Desde<input id="fecha-desde" type="date" name="fecha_desde" value="{{ filtros.fecha_desde }}"></label>

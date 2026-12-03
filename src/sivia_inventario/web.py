@@ -1255,7 +1255,20 @@ async def analizar_verificacion(request: Request, evidencia: UploadFile | None =
         procedencia,
         _identidad_revision(request),
     )
-    return plantillas.TemplateResponse(request, "revision_verificacion.html", {"pagina": "verificar", "detectados": detectados, "desconocidas": desconocidas, "detecciones_bajas": bajas, "estado_resultado": estado_resultado, "evidencia_url": evidencia_url, "resultado_url": resultado_url, "revision_token": revision_token, "detector_nombre": detectores[detector]["nombre"], "procedencia": procedencia, "comparacion_modelos": comparacion_modelos, "resumen_yolo": resumen_yolo, "total_yolo": sum(item["cantidad"] for item in resumen_yolo), "conteo_requiere_revision": any(d.get("solapamiento_revision") or d.get("conflicto") for d in resultado["detecciones"]), "productos_catalogo": [producto_contexto(producto) for producto in productos_activos], "aviso": "Predicciones reales del detector seleccionado. Las detecciones de baja confianza no se cuentan."})
+    contexto_revision = {"pagina": "verificar", "detectados": detectados, "desconocidas": desconocidas, "detecciones_bajas": bajas, "estado_resultado": estado_resultado, "evidencia_url": evidencia_url, "resultado_url": resultado_url, "revision_token": revision_token, "detector_nombre": detectores[detector]["nombre"], "procedencia": procedencia, "comparacion_modelos": comparacion_modelos, "resumen_yolo": resumen_yolo, "total_yolo": sum(item["cantidad"] for item in resumen_yolo), "conteo_requiere_revision": any(d.get("solapamiento_revision") or d.get("conflicto") for d in resultado["detecciones"]), "productos_catalogo": [producto_contexto(producto) for producto in productos_activos], "aviso": "Predicciones reales del detector seleccionado. Las detecciones de baja confianza no se cuentan."}
+    REVISIONES_PENDIENTES[SERIALIZADOR_REVISION_PENDIENTE.loads(revision_token)["id"]]["contexto"] = contexto_revision
+    return plantillas.TemplateResponse(request, "revision_verificacion.html", contexto_revision)
+
+
+@app.get("/verificar/revision", response_class=HTMLResponse)
+def mostrar_revision_pendiente(request: Request, token: str):
+    pendiente = obtener_revision_pendiente(request, token)
+    revision = pendiente[1] if pendiente else {}
+    contexto = dict(revision.get("contexto") or {})
+    if not contexto:
+        return plantillas.TemplateResponse(request, "error_verificacion.html", {"pagina": "verificar", "error": "La revision ya no esta disponible. Analiza la evidencia nuevamente."}, status_code=400)
+    contexto.update({"valores_revision": revision.get("valores_revision", {}), "error_manual": revision.get("error_manual", "")})
+    return plantillas.TemplateResponse(request, "revision_verificacion.html", contexto)
 
 
 @app.post("/verificar/guardar")
@@ -1282,6 +1295,8 @@ async def guardar_revision(request: Request, revision_token: str = Form(), alcan
     except ValueError:
         return HTMLResponse("La evidencia de la verificación no es válida.", 400)
     formulario = await request.form()
+    if revision.get("guardada"):
+        return RedirectResponse("/historial", 303)
     conteos: dict[str, int] = {}
     conteos_yolo: dict[str, int] = {}
     suma_confianzas: dict[str, float] = {}
@@ -1325,7 +1340,10 @@ async def guardar_revision(request: Request, revision_token: str = Form(), alcan
         cantidad_manual = str(formulario.get("cantidad_manual", "")).strip()
         if producto_manual or cantidad_manual:
             if not producto_manual or not cantidad_manual:
-                return HTMLResponse("Selecciona el producto y la cantidad de la corrección manual.", 400)
+                revision["valores_revision"] = dict(formulario)
+                revision["error_manual"] = "Selecciona un producto." if not producto_manual else "Indica la cantidad."
+                from urllib.parse import urlencode
+                return RedirectResponse("/verificar/revision?" + urlencode({"token": revision_token}), 303)
             cantidad = int(cantidad_manual)
             if not 1 <= cantidad <= 1000:
                 return HTMLResponse("La cantidad manual debe estar entre 1 y 1000.", 400)
@@ -1367,6 +1385,7 @@ async def guardar_revision(request: Request, revision_token: str = Form(), alcan
                 codigo_verificacion,
             )
     revision["guardada"] = True
+    request.session["verificacion_guardada"] = codigo_verificacion
     return RedirectResponse("/historial?mensaje=guardado", 303)
 
     try:
@@ -1386,7 +1405,7 @@ def fecha_historial(valor: str, etiqueta: str) -> str | None:
 
 
 @app.get("/historial", response_class=HTMLResponse)
-def historial(request: Request, fecha_desde: str = "", fecha_hasta: str = "", producto_id: str = ""):
+def historial(request: Request, fecha_desde: str = "", fecha_hasta: str = "", producto_id: str = "", mensaje: str = ""):
     try:
         desde = fecha_historial(fecha_desde, "La fecha inicial")
         hasta = fecha_historial(fecha_hasta, "La fecha final")
@@ -1398,8 +1417,11 @@ def historial(request: Request, fecha_desde: str = "", fecha_hasta: str = "", pr
             "filtros": {"fecha_desde": fecha_desde, "fecha_hasta": fecha_hasta, "producto_id": producto_id},
             "error": str(error),
         }, status_code=400)
+    if mensaje == "guardado" and not request.session.pop("verificacion_guardada", None):
+        mensaje = None
     return plantillas.TemplateResponse(request, "historial.html", {
         "pagina": "historial",
+        "mensaje": mensaje,
         "verificaciones": listar_sesiones_verificacion(
             fecha_desde=desde, fecha_hasta=hasta, producto_id=producto_id.strip() or None,
         ),

@@ -29,9 +29,17 @@ def test_asistente_voz_muestra_captura_y_requiere_confirmacion_para_movimientos(
         respuesta = cliente.get("/asistente-voz")
     assert respuesta.status_code == 200
     assert "Asistente de voz" in respuesta.text
-    assert "Iniciar grabaci" in respuesta.text
-    assert "Detener grabaci" in respuesta.text
-    assert "nunca actualiza stock sin confirmaci" in respuesta.text
+    assert 'id="grabar-audio"' in respuesta.text
+    assert ">Hablar</span>" in respuesta.text
+    assert 'id="texto-transcripcion"' in respuesta.text
+    assert "confirmaci" in respuesta.text
+    from sivia_inventario.web import ESTATICOS
+    script = (ESTATICOS / "asistente-voz.js").read_text(encoding="utf-8")
+    assert "grabador.stop()" in script
+    assert "'Detener' : 'Hablar'" in script
+    assert "window.isSecureContext" in script
+    assert "navigator.mediaDevices?.getUserMedia" in script
+    assert "NotAllowedError" in script and "NotFoundError" in script
 
 
 def test_decodifica_wav_valido_para_whisper(tmp_path: Path):

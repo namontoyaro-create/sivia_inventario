@@ -15,6 +15,9 @@
   const estadoAnalisis = document.querySelector('#estado-analisis');
   const botonAnalizar = formulario?.querySelector('.boton-analizar');
   const estadoCamara = document.querySelector('#estado-camara');
+  const vistaEvidencia = document.querySelector('#vista-evidencia');
+  const sinVista = document.querySelector('#sin-vista-evidencia');
+  let urlVista = null;
   let flujo;
   let generacionCamara = 0;
 
@@ -77,6 +80,10 @@
   limpiar?.addEventListener('click', () => {
     detenerCamara();
     formulario?.reset();
+    if (urlVista) URL.revokeObjectURL(urlVista);
+    urlVista = null;
+    if (vistaEvidencia) { vistaEvidencia.removeAttribute('src'); vistaEvidencia.hidden = true; }
+    if (sinVista) sinVista.hidden = false;
     archivo.name = 'evidencia';
     fotoDispositivo.removeAttribute('name');
     if (archivoSeleccionado) archivoSeleccionado.textContent = 'Ninguna imagen seleccionada.';
@@ -156,8 +163,13 @@
     otro.value = '';
     otro.removeAttribute('name');
     seleccionado.name = 'evidencia';
+    activarModo('archivo');
+    if (urlVista) URL.revokeObjectURL(urlVista);
+    urlVista = URL.createObjectURL(seleccionado.files[0]);
+    if (vistaEvidencia) { vistaEvidencia.src = urlVista; vistaEvidencia.hidden = false; }
+    if (sinVista) sinVista.hidden = true;
     if (archivoSeleccionado) archivoSeleccionado.textContent = `Imagen seleccionada: ${seleccionado.files[0].name}`;
-    if (botonAnalizar) botonAnalizar.textContent = 'Analizar imagen seleccionada';
+    if (botonAnalizar) { botonAnalizar.disabled = false; botonAnalizar.textContent = 'Analizar imagen seleccionada'; }
   };
   archivo?.addEventListener('change', () => seleccionarArchivo(archivo, fotoDispositivo));
   fotoDispositivo?.addEventListener('change', () => seleccionarArchivo(fotoDispositivo, archivo));
@@ -170,5 +182,5 @@
     }
     iniciarAnalisis();
   });
-  window.addEventListener('pagehide', detenerCamara);
+  window.addEventListener('pagehide', () => { detenerCamara(); if (urlVista) URL.revokeObjectURL(urlVista); });
 })();

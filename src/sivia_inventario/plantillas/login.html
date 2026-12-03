@@ -9,6 +9,7 @@
   <form class="panel acceso-formulario" method="post" action="/login">
     <h2>Iniciar sesi&oacute;n</h2>
     <p>Accede con tu cuenta autorizada.</p>
+    <p><a href="/bienvenida">Conoce SIVIA</a></p>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
     {% if configuracion_pendiente %}<p class="acceso-nota">SIVIA aún no tiene una cuenta activa. La configuración inicial requiere un código autorizado del entorno.</p>{% endif %}
     <input type="hidden" name="csrf_token" value="{{ csrf_login_token }}">

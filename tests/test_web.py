@@ -10,6 +10,39 @@ from sivia_inventario.web import (ESTATICOS, PLANTILLAS, app, crear_audio_tempor
                                   _leer_o_crear_secreto_local)
 
 
+def test_foto_producto_postgres_persiste_en_campo_de_bd_temporal(tmp_path, monkeypatch):
+    import asyncio
+    import io
+    import cv2
+    import numpy as np
+    from starlette.datastructures import UploadFile
+    from sivia_inventario import web
+    from sivia_inventario.base_datos import conectar, inicializar_base_datos
+    base = tmp_path / "temporal.db"
+    inicializar_base_datos(base)
+    ok, imagen = cv2.imencode('.png', np.zeros((8, 8, 3), dtype=np.uint8))
+    assert ok
+    monkeypatch.setattr(web, 'usa_postgres', lambda: True)
+    archivo = UploadFile(file=io.BytesIO(imagen.tobytes()), filename='foto.png')
+    foto = asyncio.run(web.guardar_imagen(archivo))
+    with conectar(base) as conexion:
+        conexion.execute('UPDATE productos SET imagen_ruta=? WHERE id=?', (foto, 'P003'))
+    with conectar(base) as conexion:
+        guardada = conexion.execute('SELECT imagen_ruta FROM productos WHERE id=?', ('P003',)).fetchone()['imagen_ruta']
+    assert guardada.startswith('data:image/png;base64,')
+    assert web.url_imagen(guardada) == guardada
+
+
+def test_bienvenida_publica_muestra_funciones(monkeypatch):
+    import sivia_inventario.web as web
+    monkeypatch.setattr(web, "inicializar_base_datos", lambda: None)
+    with TestClient(app) as cliente:
+        respuesta = cliente.get("/bienvenida")
+    assert respuesta.status_code == 200
+    assert "Controla tu inventario" in respuesta.text
+    assert "Asistente de voz" in respuesta.text
+
+
 def test_url_imagen_valida_rutas_autorizadas_y_omite_rutas_no_validas(tmp_path, monkeypatch):
     import sivia_inventario.web as web
 
@@ -78,6 +111,7 @@ def _configurar_verificacion_temporal(monkeypatch, tmp_path):
 def _formulario_verificacion(revision_token, *, manual=False):
     datos = {
         "revision_token": revision_token,
+        "revision_confirmada": "si",
         "alcance": "captura de prueba",
         "deteccion_id": "1",
         "clase_1": "candado",
@@ -119,6 +153,20 @@ def test_verificacion_sin_correccion_no_crea_propuesta(tmp_path, monkeypatch):
     assert respuesta.status_code == 303
     assert json.loads(propuestas.read_text(encoding="utf-8"))["imagenes"] == []
     assert json.loads(registro.read_text(encoding="utf-8"))["imagenes"] == []
+
+
+def test_guardar_revision_exige_confirmacion_humana(tmp_path, monkeypatch):
+    import sivia_inventario.repositorio_inventario as repositorio
+    base, _propuestas, _registro, token = _configurar_verificacion_temporal(monkeypatch, tmp_path)
+    stock_antes = repositorio.obtener_producto("P003", base).stock_registrado
+    datos = _formulario_verificacion(token)
+    datos.pop("revision_confirmada")
+    with TestClient(app) as cliente:
+        respuesta = cliente.post("/verificar/guardar", data=datos, follow_redirects=False)
+    assert respuesta.status_code == 400
+    assert "Confirma que revisaste" in respuesta.text
+    assert repositorio.listar_sesiones_verificacion(base) == []
+    assert repositorio.obtener_producto("P003", base).stock_registrado == stock_antes
 
 
 def test_error_al_enviar_correccion_no_impide_guardar_verificacion(tmp_path, monkeypatch):
@@ -324,11 +372,11 @@ def test_base_usa_iconos_svg_locales_y_dashboard_no_tiene_textos_danados():
 
 def test_inicio_muestra_resumen_simulado():
     with TestClient(app) as cliente:
-        respuesta = cliente.get("/")
+        respuesta = cliente.get("/panel")
 
     assert respuesta.status_code == 200
     assert "SIVIA" in respuesta.text
-    assert "Dashboard" in respuesta.text
+    assert "Panel de inventario" in respuesta.text
     assert "Productos registrados" in respuesta.text
 
 
@@ -477,7 +525,7 @@ def test_verificar_usa_modelo_activo_sin_selector_manual():
 
     assert respuesta.status_code == 200
     assert "YOLO piloto SIVIA v2" in respuesta.text
-    assert "Procedencia de la evidencia" in respuesta.text
+    assert 'for="procedencia"' in respuesta.text
     assert 'name="detector"' not in respuesta.text
     assert "Comparar YOLO piloto SIVIA v1 y v2" not in respuesta.text
     assert "Analizando imagen con IA" in respuesta.text
@@ -505,10 +553,10 @@ def test_verificar_muestra_solo_captura_y_resultados_sin_tabla_de_catalogo():
         respuesta = cliente.get("/verificar")
 
     assert respuesta.status_code == 200
-    assert "Captura de productos" in respuesta.text
-    assert "Resultados de detecci" in respuesta.text
-    assert "Procedencia de la evidencia" in respuesta.text
-    assert "YOLO experimental" in respuesta.text
+    assert "<h2>Captura</h2>" in respuesta.text
+    assert "<h2>Resultado</h2>" in respuesta.text
+    assert 'for="procedencia"' in respuesta.text
+    assert "Experimental" in respuesta.text
     assert "Inventario de productos</h2>" not in respuesta.text
     assert "/inventario/nuevo" not in respuesta.text
 
@@ -655,10 +703,10 @@ def test_asistente_voz_muestra_paneles_estados_y_historial_compacto(monkeypatch)
         respuesta = cliente.get("/asistente-voz")
 
     assert respuesta.status_code == 200
-    assert "Instrucci" in respuesta.text
-    assert "Operaci" in respuesta.text
+    assert 'id="texto-transcripcion"' in respuesta.text
+    assert "Respuesta de SIVIA" in respuesta.text
     assert 'id="insignia-estado-voz"' in respuesta.text
-    assert "Movimientos recientes por voz" in respuesta.text
+    assert "Movimientos recientes" in respuesta.text
     assert "Confirmar operaci" not in respuesta.text
 
 

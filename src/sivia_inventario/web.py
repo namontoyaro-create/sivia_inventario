@@ -1,6 +1,7 @@
 """Aplicación web local de SIVIA."""
 
 from contextlib import asynccontextmanager
+import base64
 from datetime import datetime
 import hmac
 import logging
@@ -40,6 +41,7 @@ from sivia_inventario.asistente_voz_logica import interpretar_instruccion
 from sivia_inventario.voz import ErrorAudio, FORMATOS_AUDIO, transcribir_audio, validar_audio
 from sivia_inventario.imagenes import validar_contenido_imagen
 from sivia_inventario.seguridad_archivos import resolver_ruta_controlada
+from sivia_inventario.postgres import usa_postgres
 from sivia_inventario.autenticacion import (
     NOMBRES_ROL, ROLES, autenticar, cambiar_contrasena, crear_primer_administrador,
     crear_usuario, existen_usuarios, listar_solicitudes_cuenta, listar_usuarios,
@@ -92,8 +94,7 @@ preparar_directorios_web()
 
 
 def contexto_voz(request: Request, **extra):
-    # Los movimientos de esta tabla proceden de solicitudes confirmadas del asistente de voz.
-    # Se muestran de forma compacta sin duplicar la pantalla completa de historial.
+    # El historial disponible incluye movimientos de todos los orígenes.
     recientes = listar_movimientos()[:3]
     return plantillas.TemplateResponse(
         request,
@@ -140,7 +141,7 @@ def contexto_global(request: Request) -> dict:
 
 plantillas = Jinja2Templates(directory=PLANTILLAS, context_processors=[contexto_global])
 
-RUTAS_PUBLICAS = {"/login", "/configurar-acceso", "/cerrar-sesion", "/recuperar-contrasena", "/recuperar-acceso", "/solicitar-cuenta"}
+RUTAS_PUBLICAS = {"/", "/bienvenida", "/login", "/configurar-acceso", "/cerrar-sesion", "/recuperar-contrasena", "/recuperar-acceso", "/solicitar-cuenta"}
 # Hojas de estilo y JavaScript son públicos para mostrar el inicio; las fotos,
 # evidencias y anotaciones requieren una sesión válida.
 PREFIJOS_ESTATICOS = ("/static/",)
@@ -394,6 +395,16 @@ def url_imagen(ruta: str | None) -> str | None:
     """Convierte rutas locales permitidas en URL servida por FastAPI."""
     if not ruta:
         return None
+    if ruta.startswith("data:image/"):
+        # Solo imágenes generadas por el servidor; nunca interpretar como HTML.
+        cabecera, separador, datos = ruta.partition(",")
+        if separador and cabecera in {"data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64"} and len(datos) <= 7_000_000:
+            try:
+                base64.b64decode(datos, validate=True)
+                return ruta
+            except ValueError:
+                return None
+        return None
     for directorio, prefijo in (("datos/productos", "/productos"), ("datos/imagenes", "/imagenes")):
         try:
             archivo = resolver_ruta_controlada(
@@ -431,6 +442,16 @@ async def guardar_imagen(archivo: UploadFile | None) -> str | None:
     if len(contenido) > MAXIMO_IMAGEN_BYTES:
         raise ValueError("La fotografía no puede superar 5 MB.")
     validar_contenido_imagen(contenido)
+    if usa_postgres():
+        if contenido.startswith(b"\xff\xd8\xff"):
+            tipo = "jpeg"
+        elif contenido.startswith(b"\x89PNG\r\n\x1a\n"):
+            tipo = "png"
+        elif contenido.startswith(b"RIFF") and contenido[8:12] == b"WEBP":
+            tipo = "webp"
+        else:
+            raise ValueError("La fotografía debe ser JPG, PNG o WEBP.")
+        return f"data:image/{tipo};base64," + base64.b64encode(contenido).decode("ascii")
     nombre = f"{uuid4().hex}{extension}"
     (CARPETA_PRODUCTOS / nombre).write_bytes(contenido)
     return f"datos/productos/{nombre}"
@@ -544,7 +565,7 @@ def guardar_configuracion_acceso(
     except ValueError as error:
         return plantillas.TemplateResponse(request, "configurar_acceso.html", {"pagina": "", "error": str(error), "valores": valores, "bootstrap_configurado": True}, status_code=400)
     request.session["usuario"] = primer_usuario.contexto()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/panel", status_code=303)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -581,7 +602,7 @@ def iniciar_sesion(request: Request, usuario: str = Form(""), contrasena: str = 
     INTENTOS_LOGIN.pop(clave, None)
     request.session.clear()
     request.session["usuario"] = cuenta.contexto()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/panel", status_code=303)
 
 
 @app.get("/recuperar-acceso", response_class=HTMLResponse)
@@ -708,7 +729,7 @@ def actualizar_mi_contrasena(request: Request, contrasena_actual: str = Form("")
     return plantillas.TemplateResponse(request, "mi_cuenta.html", {"pagina": "", "mensaje": "La contraseña se actualizó correctamente."})
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/panel", response_class=HTMLResponse)
 def inicio(request: Request):
     productos = listar_productos()
     resumen = resumen_dashboard()
@@ -903,18 +924,34 @@ async def transcribir_instruccion_voz(request: Request, audio: UploadFile | None
             await run_in_threadpool(eliminar_audio_temporal, ruta_temporal)
 
 
+@app.get("/", response_class=HTMLResponse)
+@app.get("/bienvenida", response_class=HTMLResponse)
+def bienvenida(request: Request):
+    return plantillas.TemplateResponse(request, "bienvenida.html", {"sesion_activa": bool(request.session.get("usuario"))})
+
+
 @app.post("/asistente-voz/interpretar", response_class=HTMLResponse)
 def interpretar_voz(request: Request, transcripcion: str = Form("")):
     interpretacion = interpretar_instruccion(transcripcion)
     if interpretacion.tipo == "aclaracion":
         return contexto_voz(request, transcripcion=transcripcion, respuesta=interpretacion.mensaje)
     if interpretacion.tipo == "consulta_general":
+        if interpretacion.operacion == "ayuda":
+            return contexto_voz(request, transcripcion=transcripcion, respuesta="Puedo consultar el catálogo, el stock, las alertas y los movimientos, y preparar entradas y salidas para tu confirmación.")
+        if interpretacion.operacion == "mayor_movimiento":
+            mayores = actividad_dashboard()["mayores"]
+            if mayores:
+                detalles = "; ".join(f"{m['producto']}, {m['total']} unidades" for m in mayores[:3])
+                respuesta = f"En todo el historial, los productos con mayor movimiento son: {detalles}."
+            else:
+                respuesta = "No hay movimientos confirmados en el historial."
+            return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta)
         if interpretacion.operacion == "movimientos":
             movimientos = listar_movimientos()
             if not movimientos:
                 respuesta = "No hay movimientos registrados."
             else:
-                detalles = "; ".join(f"{m['operacion']} de {m['cantidad']} de {m['producto']}" for m in movimientos[:3])
+                detalles = "; ".join(f"{m['operacion']} de {m['cantidad']} de {m['producto']}, fecha {m['confirmado_en']}" for m in movimientos[:3])
                 respuesta = f"Hay {len(movimientos)} movimientos. Los más recientes: {detalles}."
             return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_movimientos=movimientos[:5])
         if interpretacion.operacion == "verificaciones":
@@ -935,7 +972,8 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
         productos = listar_productos()
         if interpretacion.operacion == "productos":
             cantidad = len(productos)
-            respuesta = f"Hay {cantidad} productos activos registrados en el catálogo."
+            unidades = sum(producto.stock_registrado for producto in productos)
+            respuesta = f"Hay {cantidad} productos activos registrados en el catálogo y {unidades} unidades de stock en total."
         elif interpretacion.operacion == "unidades":
             cantidad = sum(producto.stock_registrado for producto in productos)
             respuesta = f"Hay {cantidad} unidades registradas en total."
@@ -984,7 +1022,7 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
     if interpretacion.tipo == "consulta":
         if len(coincidencias) == 1:
             producto = coincidencias[0]
-            respuesta = f"Actualmente tienes {producto.stock_registrado} {nombre_para_cantidad(producto, producto.stock_registrado)} registrados."
+            respuesta = f"Actualmente tienes {producto.stock_registrado} {nombre_para_cantidad(producto, producto.stock_registrado)} registrados. Presentación: {producto.presentacion}."
         else:
             respuesta = "Se encontraron varios productos coincidentes. Revisa las existencias por separado."
         return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_productos=coincidencias)
@@ -1220,10 +1258,12 @@ async def analizar_verificacion(request: Request, evidencia: UploadFile | None =
 
 
 @app.post("/verificar/guardar")
-async def guardar_revision(request: Request, revision_token: str = Form(), alcance: str = Form("captura parcial revisada por usuario"), alcance_confirmado: str | None = Form(None)):
+async def guardar_revision(request: Request, revision_token: str = Form(), alcance: str = Form("captura parcial revisada por usuario"), alcance_confirmado: str | None = Form(None), revision_confirmada: str | None = Form(None)):
     revision_pendiente = obtener_revision_pendiente(request, revision_token)
     if revision_pendiente is None:
         return HTMLResponse("La revisión ya no está disponible. Analiza la evidencia nuevamente.", 400)
+    if revision_confirmada != "si":
+        return HTMLResponse("Confirma que revisaste las detecciones antes de guardar.", 400)
     identificador_revision, revision = revision_pendiente
     evidencia_ruta = str(revision["evidencia_ruta"])
     resultado_ruta = str(revision["resultado_ruta"])

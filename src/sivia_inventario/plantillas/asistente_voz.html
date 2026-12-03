@@ -3,29 +3,23 @@
 {% block extra_head %}<link rel="stylesheet" href="/static/asistente-voz.css">{% endblock %}
 {% block contenido %}
 <section class="encabezado-voz">
-  <div><p class="sobretitulo">Asistente local de inventario</p><h1>Asistente de voz</h1><p>Transcribe instrucciones y prepara consultas, entradas o salidas para tu revisi&#243;n.</p></div>
+  <div><h1>Asistente de voz</h1><p>Consulta tu inventario con la voz o un audio.</p></div>
   <span class="estado-voz estado-listo" id="insignia-estado-voz">Listo</span>
 </section>
 
 <section class="voz-diseno" aria-label="Asistente de voz de SIVIA">
   <section class="panel voz-panel">
-    <header class="cabecera-voz"><span class="icono-voz">&#127908;</span><div><h2>Instrucci&#243;n de voz</h2><p>El audio se procesa localmente y se elimina al terminar.</p></div></header>
-    <div class="microfono-visual" aria-hidden="true"><span>&#127908;</span></div>
-    <p class="mensaje-microfono">Di una consulta o una instrucci&#243;n de entrada o salida.</p>
-    <div class="voz-acciones"><button class="boton primario" id="grabar-audio" type="button">&#127908; Iniciar grabaci&#243;n</button><button class="boton secundario" id="detener-audio" type="button" disabled>&#9632; Detener grabaci&#243;n</button><label class="boton secundario" for="audio">&#8679; Subir audio</label></div>
+    <div class="voz-acciones"><button class="boton microfono-boton" id="grabar-audio" type="button" aria-pressed="false"><svg class="icono-sistema" aria-hidden="true"><use href="/static/iconos.svg#microfono"></use></svg><span id="texto-grabar">Hablar</span></button><label class="boton subir-audio" for="audio">&#8679; Subir audio</label></div>
     <input id="audio" name="audio" type="file" accept="audio/wav,audio/mpeg,audio/mp4,audio/webm,audio/ogg,.wav,.mp3,.m4a,.webm,.ogg" hidden>
     <p id="estado-audio" class="estado-audio" aria-live="polite" data-estado="listo">Listo para grabar o subir un audio.</p>
     <audio id="vista-audio" controls hidden></audio>
-    <small class="nota-audio">Formatos admitidos: WAV, MP3, M4A, WEBM u OGG. M&#225;ximo 25 MB y 3 minutos.</small>
-
-    <section class="transcripcion-integrada" id="resultado-transcripcion" {% if not transcripcion %}hidden{% endif %}>
-      <h3>Transcripci&#243;n reconocida</h3><p>Rev&#237;sala o corr&#237;gela antes de interpretar la instrucci&#243;n.</p>
-      <form method="post" action="/asistente-voz/interpretar"><label for="texto-transcripcion">Texto de la instrucci&#243;n</label><textarea id="texto-transcripcion" name="transcripcion">{{ transcripcion or '' }}</textarea><div class="acciones-form"><button class="boton primario" type="submit">Interpretar instrucci&#243;n</button></div></form>
+    <section class="transcripcion-integrada" id="resultado-transcripcion">
+      <form id="form-instruccion-voz" method="post" action="/asistente-voz/interpretar"><label for="texto-transcripcion">Consulta o instrucci&#243;n</label><textarea id="texto-transcripcion" name="transcripcion" rows="2" placeholder="Escribe tu consulta o dicta una instrucción">{{ transcripcion or '' }}</textarea><div class="acciones-form"><button class="boton primario" type="submit">Consultar</button></div></form>
     </section>
   </section>
 
   <aside class="panel operacion-panel" aria-live="polite">
-    <header class="cabecera-voz"><span class="icono-voz resultado">&#10040;</span><div><h2>Operaci&#243;n interpretada</h2><p>Se prepara primero; nunca actualiza stock sin confirmaci&#243;n.</p></div></header>
+    <header class="cabecera-voz"><span class="icono-voz resultado">&#10040;</span><div><h2>Respuesta de SIVIA</h2></div></header>
     {% if solicitud %}
       <div class="operacion-resumen"><span class="tipo-operacion {{ solicitud.operacion }}">{{ solicitud.operacion|capitalize }}</span><dl><dt>Producto</dt><dd>{{ solicitud.producto.id }} &middot; {{ solicitud.producto.producto }}</dd><dt>Cantidad</dt><dd>{{ solicitud.cantidad }} unidades</dd><dt>Stock actual</dt><dd>{{ solicitud.stock_anterior }}</dd><dt>Stock resultante previsto</dt><dd><strong>{{ solicitud.stock_resultante }}</strong></dd></dl></div>
       <p class="aviso-confirmacion">Confirma solo si los datos y la operaci&#243;n son correctos.</p><form class="acciones-operacion" method="post" action="/asistente-voz/confirmar"><input type="hidden" name="token" value="{{ solicitud.token }}"><button class="boton primario" type="submit">&#10003; Confirmar operaci&#243;n</button><a class="boton cancelar" href="/asistente-voz">Cancelar</a></form>
@@ -44,6 +38,10 @@
   </aside>
 </section>
 
-{% if movimientos_recientes_voz %}<section class="panel historial-voz"><header><div><h2>Movimientos recientes por voz</h2><p>Solo se muestran movimientos confirmados desde solicitudes del asistente.</p></div><a href="/movimientos">Ver historial</a></header><div class="lista-movimientos-voz">{% for movimiento in movimientos_recientes_voz %}<article><span class="movimiento-icono {{ movimiento.operacion }}">{% if movimiento.operacion == 'entrada' %}&#8593;{% else %}&#8595;{% endif %}</span><div><strong>{{ movimiento.producto }}</strong><small>{{ movimiento.codigo_movimiento }} &middot; {{ movimiento.confirmado_en }}</small></div><b class="{{ movimiento.operacion }}">{{ '+' if movimiento.operacion == 'entrada' else '-' }}{{ movimiento.cantidad }}</b></article>{% endfor %}</div></section>{% endif %}
+<section class="preguntas-voz" aria-label="Consultas rápidas">
+  {% for etiqueta, pregunta in [('Productos registrados', '¿Cuántos productos hay?'), ('Stock total', '¿Cuál es el stock total?'), ('Stock bajo', '¿Qué productos tienen stock bajo?'), ('Productos agotados', '¿Qué productos están agotados?'), ('Movimientos recientes', '¿Cuáles son los movimientos recientes?'), ('Mayor movimiento', '¿Cuáles son los productos con mayor movimiento?')] %}<button type="button" class="pregunta-voz" data-pregunta="{{ pregunta }}">{{ etiqueta }}</button>{% endfor %}
+</section>
+
+{% if movimientos_recientes_voz %}<section class="panel historial-voz"><header><div><h2>Movimientos recientes</h2><p>Movimientos confirmados de todos los orígenes.</p></div><a href="/movimientos">Ver historial</a></header><div class="lista-movimientos-voz">{% for movimiento in movimientos_recientes_voz %}<article><span class="movimiento-icono {{ movimiento.operacion }}">{% if movimiento.operacion == 'entrada' %}&#8593;{% else %}&#8595;{% endif %}</span><div><strong>{{ movimiento.producto }}</strong><small>{{ movimiento.codigo_movimiento }} &middot; {{ movimiento.confirmado_en }}</small></div><b class="{{ movimiento.operacion }}">{{ '+' if movimiento.operacion == 'entrada' else '-' }}{{ movimiento.cantidad }}</b></article>{% endfor %}</div></section>{% endif %}
 <script src="/static/asistente-voz.js"></script>
 {% endblock %}

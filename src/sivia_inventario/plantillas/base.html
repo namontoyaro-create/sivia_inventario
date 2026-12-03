@@ -14,7 +14,7 @@
 <aside class="barra-lateral">
   <a class="marca" href="/" aria-label="SIVIA: ir al inicio"><b><svg class="icono-sistema"><use href="/static/iconos.svg#logo"></use></svg></b><span>SIVIA<small>Sistema de Visi&oacute;n para<br>Inventario Automatizado</small></span></a>
   <nav aria-label="Navegaci&oacute;n principal">
-    <a class="{{ 'activo' if pagina == 'inicio' else '' }}" href="/"><svg class="icono-sistema"><use href="/static/iconos.svg#inicio"></use></svg><span>Inicio</span></a>
+    <a class="{{ 'activo' if pagina == 'inicio' else '' }}" href="/panel"><svg class="icono-sistema"><use href="/static/iconos.svg#inicio"></use></svg><span>Inicio</span></a>
     <a class="{{ 'activo' if pagina == 'inventario' else '' }}" href="/inventario"><svg class="icono-sistema"><use href="/static/iconos.svg#inventario"></use></svg><span>Inventario</span></a>
     {% if puede_operar %}
     <a class="{{ 'activo' if pagina == 'verificar' else '' }}" href="/verificar"><svg class="icono-sistema"><use href="/static/iconos.svg#camara"></use></svg><span>Verificar inventario</span></a>
@@ -41,6 +41,7 @@
   </header>
 {% endif %}
 <main class="{{ 'acceso-publico' if not usuario_actual else '' }}">{% block contenido %}{% endblock %}</main>
+{% if usuario_actual %}<nav class="navegacion-movil" aria-label="Navegación móvil"><a href="/panel" class="{{ 'activo' if pagina == 'inicio' else '' }}"><svg class="icono-sistema"><use href="/static/iconos.svg#inicio"></use></svg>Inicio</a><a href="/inventario" class="{{ 'activo' if pagina == 'inventario' else '' }}"><svg class="icono-sistema"><use href="/static/iconos.svg#inventario"></use></svg>Inventario</a>{% if puede_operar %}<a href="/verificar" class="{{ 'activo' if pagina == 'verificar' else '' }}"><svg class="icono-sistema"><use href="/static/iconos.svg#camara"></use></svg>Verificar</a><a href="/asistente-voz" class="{{ 'activo' if pagina == 'voz' else '' }}"><svg class="icono-sistema"><use href="/static/iconos.svg#microfono"></use></svg>Voz</a>{% endif %}</nav>{% endif %}
 {% if usuario_actual %}</section>{% endif %}
 {% if usuario_actual %}<script src="/static/busqueda-global.js" defer></script>{% endif %}
 </body>

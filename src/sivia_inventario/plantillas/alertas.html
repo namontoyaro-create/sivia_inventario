@@ -3,7 +3,7 @@
 {% block contenido %}
 <p class="sobretitulo">Seguimiento de diferencias</p>
 <section class="titulo-pagina"><div><h1>Alertas de verificación</h1><p>Las diferencias físicas solo se muestran cuando una persona confirmó que la evidencia cubre el alcance revisado.</p></div><a class="boton secundario" href="/historial">Ver historial</a></section>
-<p class="nota-historial">Las alertas de <strong>stock bajo</strong> se consultan en el Dashboard. Una fotografía parcial o de Internet no se convierte en faltante de inventario.</p>
+<p class="nota-historial">Las alertas de <strong>stock bajo</strong> se consultan en el panel de inventario. Una fotografía parcial o de Internet no se convierte en faltante de inventario.</p>
 
 {% if alertas %}
 <section class="panel tabla"><h2>Discrepancias físicas confirmadas</h2><table><thead><tr><th>Verificación</th><th>Fecha</th><th>Producto</th><th>Registrado</th><th>Confirmado</th><th>Diferencia</th><th>Acción</th></tr></thead><tbody>{% for alerta in alertas %}<tr><td><strong>{{ alerta.codigo_verificacion }}</strong></td><td>{{ alerta.guardada_en }}</td><td>{{ alerta.codigo }} · {{ alerta.producto }}</td><td>{{ alerta.stock_registrado }}</td><td>{{ alerta.cantidad_detectada }}</td><td><strong>{{ '%+d'|format(alerta.diferencia) }}</strong></td><td><a href="/historial/{{ alerta.codigo_verificacion }}" class="boton secundario">Revisar evidencia</a></td></tr>{% endfor %}</tbody></table></section>

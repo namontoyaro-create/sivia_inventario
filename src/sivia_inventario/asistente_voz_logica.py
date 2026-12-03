@@ -18,7 +18,7 @@ NUMEROS = {
 }
 MARCAS_ENTRADA = ("entrada", "ingresar", "ingreso", "agregar", "anadir", "añadir")
 MARCAS_SALIDA = ("salida", "retirar", "retiro", "descontar", "sacar")
-MARCAS_CONSULTA = ("cuanto", "cuanta", "cuantos", "cuantas", "consultar", "consulta", "buscar", "busca", "existencia", "existencias", "stock", "tenemos", "precio", "precios", "categoria", "caracteristicas", "detalle", "detalles")
+MARCAS_CONSULTA = ("cuanto", "cuanta", "cuantos", "cuantas", "consultar", "consulta", "buscar", "busca", "existencia", "existencias", "stock", "tenemos", "queda", "precio", "precios", "categoria", "caracteristicas", "detalle", "detalles")
 
 
 def normalizar(texto: str) -> str:
@@ -57,6 +57,15 @@ def interpretar_instruccion(texto: str) -> InterpretacionVoz:
     if not limpio:
         return InterpretacionVoz("aclaracion", mensaje="Escribe o dicta una instrucción para continuar.")
     palabras = set(limpio.split())
+    if limpio in {"que haces", "que puedes hacer", "cuales son tus funciones"}:
+        return InterpretacionVoz("consulta_general", operacion="ayuda")
+    if palabras & {"movimiento", "movimientos"} and palabras & {"mayor", "mas"}:
+        return InterpretacionVoz("consulta_general", operacion="mayor_movimiento")
+    if ("stock" in palabras and ("total" in palabras or limpio in {"cuanto stock tenemos", "cuanto stock hay"})
+            and not palabras & {"producto", "productos"}):
+        return InterpretacionVoz("consulta_general", operacion="unidades")
+    if "inventario" in palabras and "que" in palabras and palabras & {"hay", "tenemos"} and "productos" not in palabras:
+        return InterpretacionVoz("consulta_general", operacion="catalogo")
     if palabras & {"ajuste", "ajustar", "ajustes"}:
         return InterpretacionVoz("aclaracion", mensaje="Los ajustes por voz no están disponibles. Indica una entrada o salida para revisarla.")
     if palabras & {"movimientos", "movimiento"} and palabras & {"ultimos", "ultimo", "recientes", "reciente", "historial", "mostrar", "muestra", "ver", "dime"}:
@@ -93,7 +102,7 @@ def interpretar_instruccion(texto: str) -> InterpretacionVoz:
         if "stock" in palabras and palabras & {"bajo", "bajos", "baja", "bajas", "minimo", "minimos"}:
             return InterpretacionVoz("consulta_general", operacion="stock_bajo")
         if palabras & {"cuantos", "cuantas", "cantidad", "total"}:
-            terminos_generales = {"cuantos", "cuantas", "cantidad", "total", "productos", "producto", "tenemos", "tengo", "hay", "registrados", "registradas", "agregados", "activos", "diferentes", "distintos", "existentes", "catalogados", "en", "el", "la", "los", "las", "de", "del", "un", "una", "inventario", "catalogo", "ferreteria", "actualmente"}
+            terminos_generales = {"cuantos", "cuantas", "cantidad", "total", "productos", "producto", "tenemos", "tengo", "hay", "registrado", "registrada", "registrados", "registradas", "agregados", "activos", "diferentes", "distintos", "existentes", "catalogados", "en", "el", "la", "los", "las", "de", "del", "un", "una", "inventario", "catalogo", "ferreteria", "actualmente"}
             if palabras - terminos_generales:
                 return InterpretacionVoz("aclaracion", mensaje="¿Quieres contar productos diferentes o consultar las existencias de un producto? Indica su código para consultar stock.")
             return InterpretacionVoz("consulta_general", operacion="productos")

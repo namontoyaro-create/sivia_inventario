@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bienvenida a SIVIA</title><link rel="stylesheet" href="/static/bienvenida.css"></head>
+<body><div class="bienvenida">
+  <header class="bienvenida-cabecera"><a class="bienvenida-marca" href="/"><svg aria-hidden="true"><use href="/static/iconos.svg#logo"></use></svg><strong>SIVIA</strong></a><span class="bienvenida-empresa">Distribuidora Atencio</span><nav aria-label="Navegación pública"><a class="bienvenida-inicio" href="/" aria-current="page">Inicio</a><a class="bienvenida-login" href="/login">Iniciar sesión</a></nav></header>
+  <section class="bienvenida-principal"><div><h1>Controla tu inventario desde cualquier lugar</h1><span class="bienvenida-acento"></span><p>Consulta existencias, verifica productos y usa el asistente de voz.</p><a class="bienvenida-ingresar" href="{{ '/panel' if sesion_activa else '/login' }}">Ingresar a SIVIA →</a></div></section>
+  <section class="bienvenida-funciones" aria-label="Funciones de SIVIA"><article><svg aria-hidden="true"><use href="/static/iconos.svg#inventario"></use></svg><h2>Inventario</h2></article><article><svg aria-hidden="true"><use href="/static/iconos.svg#camara"></use></svg><h2>Verificación con cámara</h2></article><article><svg aria-hidden="true"><use href="/static/iconos.svg#microfono"></use></svg><h2>Asistente de voz</h2></article></section>
+</div></body></html>

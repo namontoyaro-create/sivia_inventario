@@ -1,19 +1,52 @@
 (() => {
   const input = document.querySelector('#audio');
   const iniciar = document.querySelector('#grabar-audio');
-  const detener = document.querySelector('#detener-audio');
+  const textoGrabar = document.querySelector('#texto-grabar');
   const estado = document.querySelector('#estado-audio');
   const insignia = document.querySelector('#insignia-estado-voz');
   const vista = document.querySelector('#vista-audio');
   const resultado = document.querySelector('#resultado-transcripcion');
   const texto = document.querySelector('#texto-transcripcion');
-  if (!input || !iniciar || !detener || !estado) return;
+  if (!input || !iniciar || !estado) return;
 
   let grabador = null;
   let flujo = null;
   let partes = [];
   let procesando = false;
   let urlTemporal = null;
+  const formulario = document.querySelector('#form-instruccion-voz');
+  const hablar = (contenido) => {
+    if (!contenido || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const mensaje = new SpeechSynthesisUtterance(contenido);
+    const voces = window.speechSynthesis.getVoices();
+    mensaje.voice = voces.find((voz) => voz.lang.toLowerCase() === 'es-pe') || voces.find((voz) => voz.lang.toLowerCase().startsWith('es')) || null;
+    mensaje.lang = mensaje.voice?.lang || 'es-PE';
+    window.speechSynthesis.speak(mensaje);
+  };
+  const interpretar = async () => {
+    actualizarEstado('procesando', 'Consultando SIVIA...');
+    try {
+      const respuesta = await fetch(formulario.action, {method: 'POST', body: new FormData(formulario)});
+      if (!respuesta.ok) throw new Error('No se pudo consultar. Intenta nuevamente.');
+      const pagina = new DOMParser().parseFromString(await respuesta.text(), 'text/html');
+      const panel = pagina.querySelector('.operacion-panel');
+      if (!panel) throw new Error('La respuesta no está disponible.');
+      document.querySelector('.operacion-panel').replaceWith(panel);
+      actualizarEstado('resultado', 'Resultado disponible.');
+      hablar(panel.querySelector('[data-hablar]')?.dataset.hablar);
+    } catch (error) { mostrarError(error.message); }
+  };
+  formulario?.addEventListener('submit', (evento) => { evento.preventDefault(); void interpretar(); });
+  document.querySelectorAll('[data-pregunta]').forEach((boton) => boton.addEventListener('click', () => {
+    texto.value = boton.dataset.pregunta;
+    resultado.hidden = false;
+    void interpretar();
+  }));
+  document.addEventListener('click', (evento) => {
+    const boton = evento.target.closest('[data-hablar]');
+    if (boton) hablar(boton.dataset.hablar);
+  });
 
   const actualizarEstado = (tipo, mensaje) => {
     estado.textContent = mensaje;
@@ -29,8 +62,9 @@
   };
   const cambiarControles = (ocupado) => {
     iniciar.disabled = ocupado;
-    detener.disabled = ocupado || !grabador || grabador.state !== 'recording';
     input.disabled = ocupado;
+    iniciar.setAttribute('aria-pressed', String(!!grabador && grabador.state === 'recording'));
+    if (textoGrabar) textoGrabar.textContent = grabador?.state === 'recording' ? 'Detener' : 'Hablar';
   };
   const mostrarError = (mensaje) => {
     procesando = false;
@@ -66,6 +100,8 @@
       texto.value = cuerpo.transcripcion;
       resultado.hidden = false;
       actualizarEstado('resultado', 'Transcripci\u00f3n completada. Revisa el texto antes de interpretarlo.');
+      // Solo las preguntas se consultan automáticamente; las operaciones siguen requiriendo revisión.
+      if (/^¿?\s*(qué|que|cuál|cual|cuáles|cuales|cuánto|cuanto|cuántos|cuantos|dime)(\s|$)/i.test(texto.value.trim()) && !/\b(entrada|salida|registrar|agregar|retirar|ajustar)\b/i.test(texto.value)) void interpretar();
     } catch (error) {
       mostrarError(error.message || 'No se pudo transcribir el audio.');
       return;
@@ -79,18 +115,38 @@
 
   input.addEventListener('change', () => {
     const archivo = input.files?.[0];
-    if (archivo) iniciarTranscripcion(archivo);
+    if (archivo) { iniciarTranscripcion(archivo); input.value = ''; }
   });
   iniciar.addEventListener('click', async () => {
+    if (grabador?.state === 'recording') {
+      iniciar.disabled = true;
+      actualizarEstado('procesando', 'Preparando audio para transcribir...');
+      grabador.stop();
+      return;
+    }
+    iniciar.disabled = true;
+    if (!window.isSecureContext) {
+      mostrarError('el micrófono necesita HTTPS en el celular. En la laptop abre http://127.0.0.1:8000; también puedes subir un audio.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      mostrarError('este navegador no permite acceder al micrófono. Abre SIVIA en Chrome o sube un audio.');
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      mostrarError('este navegador no admite grabación de audio. Actualízalo o sube un audio.');
+      return;
+    }
     try {
       detenerFlujo();
       flujo = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((tipo) => MediaRecorder.isTypeSupported(tipo)) || '';
       grabador = mime ? new MediaRecorder(flujo, { mimeType: mime }) : new MediaRecorder(flujo);
       partes = [];
       grabador.ondataavailable = (evento) => { if (evento.data?.size > 0) partes.push(evento.data); };
       grabador.onerror = () => {
         detenerFlujo();
+        grabador = null;
         mostrarError('la grabaci\u00f3n fall\u00f3. Intenta nuevamente.');
       };
       grabador.onstop = () => {
@@ -102,33 +158,23 @@
           mostrarError('no se gener\u00f3 audio v\u00e1lido. Revisa el permiso del micr\u00f3fono.');
           return;
         }
-        iniciarTranscripcion(new File([blob], `grabacion-${Date.now()}.webm`, { type: tipo }));
+        const extension = tipo.startsWith('audio/mp4') ? 'm4a' : (tipo.startsWith('audio/ogg') ? 'ogg' : 'webm');
+        iniciarTranscripcion(new File([blob], `grabacion-${Date.now()}.${extension}`, { type: tipo }));
       };
       grabador.start();
       actualizarEstado('grabando', 'Grabando... Pulsa Detener cuando termines.');
-      iniciar.disabled = true;
-      detener.disabled = false;
-    } catch {
-      mostrarError('no se pudo acceder al micr\u00f3fono. Autoriza el permiso o sube un audio.');
+      cambiarControles(false);
+    } catch (error) {
+      detenerFlujo();
+      grabador = null;
+      const mensajes = {
+        NotAllowedError: 'el permiso del micrófono está bloqueado. Permítelo en el navegador y en la configuración del dispositivo.',
+        SecurityError: 'el navegador bloqueó el micrófono. Revisa los permisos del sitio.',
+        NotFoundError: 'no se encontró un micrófono. Conecta uno y vuelve a intentarlo.',
+        NotReadableError: 'el micrófono está ocupado o no está disponible. Cierra otras aplicaciones que lo usen.',
+        AbortError: 'se interrumpió el acceso al micrófono. Inténtalo otra vez.'
+      };
+      mostrarError(mensajes[error?.name] || 'no se pudo iniciar la grabación. Comprueba el micrófono o sube un audio.');
     }
   });
-  detener.addEventListener('click', () => {
-    if (grabador?.state === 'recording') {
-      detener.disabled = true;
-      actualizarEstado('procesando', 'Preparando audio para transcribir...');
-      grabador.stop();
-    }
-  });
-  document.querySelectorAll('[data-hablar]').forEach((boton) => boton.addEventListener('click', () => {
-    if (!('speechSynthesis' in window)) {
-      actualizarEstado('error', 'La s\u00edntesis de voz no est\u00e1 disponible en este navegador.');
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const mensaje = new SpeechSynthesisUtterance(boton.dataset.hablar || '');
-    const voces = window.speechSynthesis.getVoices();
-    mensaje.voice = voces.find((voz) => voz.lang.toLowerCase() === 'es-pe') || voces.find((voz) => voz.lang.toLowerCase().startsWith('es')) || null;
-    mensaje.lang = mensaje.voice?.lang || 'es-PE';
-    window.speechSynthesis.speak(mensaje);
-  }));
 })();

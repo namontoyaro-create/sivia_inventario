@@ -708,7 +708,7 @@ def test_postgres_flujo_web_correccion_y_stock(postgres_local_aislado, tmp_path,
             assert repo.obtener_producto(codigo, url).stock_registrado == antes
             token = re.search(r'name="revision_token" value="([^"]+)"', resultado.text)
             assert token
-            guardado = cliente.post("/verificar/guardar", data={
+            guardado = cliente.post("/verificar/guardar", data={"revision_confirmada": "si",
                 "revision_token": token.group(1), "alcance": "prueba parcial", "deteccion_id": "1",
                 "clase_1": "candado", "confianza_1": "0.8", "producto_1": codigo,
                 "producto_manual": codigo, "cantidad_manual": "1",

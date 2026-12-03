@@ -74,6 +74,10 @@ def test_login_http_real_con_cookie_y_csrf_estables(tmp_path):
         cookies = CookieJar()
         navegador = build_opener(HTTPCookieProcessor(cookies))
         _esperar_login(navegador, url)
+        with navegador.open(url, timeout=5) as respuesta:
+            portada_sin_sesion = respuesta.read().decode("utf-8")
+        assert 'href="/login">Ingresar a SIVIA' in portada_sin_sesion
+        _esperar_login(navegador, url)
         with navegador.open(f"{url}/configurar-acceso", timeout=5) as respuesta:
             configuracion = respuesta.read().decode("utf-8")
         _post(navegador, url, "/configurar-acceso", {
@@ -92,7 +96,11 @@ def test_login_http_real_con_cookie_y_csrf_estables(tmp_path):
             "csrf_token": _token_csrf(pagina_login),
         })
 
-        assert "Dashboard" in inicio
+        assert "Panel de inventario" in inicio
+        with navegador_sin_cookie.open(url, timeout=5) as respuesta:
+            portada_con_sesion = respuesta.read().decode("utf-8")
+        assert 'href="/panel">Ingresar a SIVIA' in portada_con_sesion
+        assert "Controla tu inventario desde cualquier lugar" in portada_con_sesion
         assert any(cookie.name == "sivia_sesion" and not cookie.secure for cookie in cookies)
     finally:
         proceso.terminate()

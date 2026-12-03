@@ -4,6 +4,54 @@ from fastapi.testclient import TestClient
 
 from sivia_inventario import repositorio_inventario as repo, web
 from sivia_inventario.base_datos import conectar, inicializar_base_datos
+from sivia_inventario.asistente_voz_logica import interpretar_instruccion
+
+
+def test_frases_de_preguntas_frecuentes():
+    ejemplos = {
+        "¿Qué haces?": "ayuda",
+        "¿Cuántos productos hay?": "productos",
+        "¿Qué hay en el inventario?": "catalogo",
+        "¿Cuánto stock tenemos?": "unidades",
+        "¿Cuál es el stock total?": "unidades",
+        "¿Qué productos tienen stock bajo?": "stock_bajo",
+        "¿Qué productos están agotados?": "agotados",
+        "¿Cuáles son los movimientos recientes?": "movimientos",
+        "¿Cuáles son los productos con mayor movimiento?": "mayor_movimiento",
+    }
+    for frase, operacion in ejemplos.items():
+        resultado = interpretar_instruccion(frase)
+        assert (resultado.tipo, resultado.operacion) == ("consulta_general", operacion)
+    assert interpretar_instruccion("¿Cuánto queda del P003?").tipo == "consulta"
+    assert interpretar_instruccion("Registrar salida de cinco candados").tipo == "movimiento"
+
+
+def test_variantes_registrado_transcripcion_y_consulta_especifica(tmp_path, monkeypatch):
+    import io
+    import wave
+    base = tmp_path / "inventario.db"
+    inicializar_base_datos(base)
+    monkeypatch.setattr(web, "inicializar_base_datos", lambda: None)
+    monkeypatch.setattr(web, "listar_productos", lambda: repo.listar_productos(base))
+    monkeypatch.setattr(web, "listar_movimientos", lambda: repo.listar_movimientos(base))
+    monkeypatch.setattr(web, "buscar_productos_voz", lambda texto: repo.buscar_productos_voz(texto, base))
+    contenido = io.BytesIO()
+    with wave.open(contenido, "wb") as audio:
+        audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(16000)
+        audio.writeframes(b"\x00\x00" * 16000)
+    productos = repo.listar_productos(base)
+    with TestClient(web.app) as cliente:
+        for frase in ("¿Cuántos productos tenemos registrado?", "¿Cuántos productos tenemos registrados?"):
+            escrito = cliente.post("/asistente-voz/interpretar", data={"transcripcion": frase})
+            monkeypatch.setattr(web, "transcribir_audio", lambda _ruta, texto=frase: texto)
+            transcrito = cliente.post("/asistente-voz/transcribir", files={"audio": ("voz.wav", contenido.getvalue(), "audio/wav")})
+            assert transcrito.status_code == 200
+            dictado = cliente.post("/asistente-voz/interpretar", data={"transcripcion": transcrito.json()["transcripcion"]})
+            esperado = f"Hay {len(productos)} productos activos registrados en el catálogo"
+            assert esperado in escrito.text and esperado in dictado.text
+            assert 'data-hablar="' in dictado.text and esperado in dictado.text
+        respuesta = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Cuánto stock tiene el candado?"})
+        assert "Actualmente tienes" in respuesta.text and "candado" in respuesta.text.lower()
 
 
 def test_consultas_de_voz_usan_stock_real_y_no_modifican_datos(tmp_path, monkeypatch):
@@ -18,6 +66,7 @@ def test_consultas_de_voz_usan_stock_real_y_no_modifican_datos(tmp_path, monkeyp
     monkeypatch.setattr(web, "listar_productos", lambda: repo.listar_productos(base))
     monkeypatch.setattr(web, "buscar_productos_voz", lambda texto: repo.buscar_productos_voz(texto, base))
     monkeypatch.setattr(web, "listar_movimientos", lambda: repo.listar_movimientos(base))
+    monkeypatch.setattr(web, "actividad_dashboard", lambda: repo.actividad_dashboard(base))
 
     with TestClient(web.app) as cliente:
         total_productos = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Cuántos productos tenemos registrados?"})
@@ -25,9 +74,16 @@ def test_consultas_de_voz_usan_stock_real_y_no_modifican_datos(tmp_path, monkeyp
         candados = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Cuántos candados tenemos?"})
         bajos = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Qué productos tienen stock bajo?"})
         agotados = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Qué productos están agotados?"})
+        pregunta_codigo = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Cuánto queda del P003?"})
+        resumen = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Qué hay en el inventario?"})
+        mayores = cliente.post("/asistente-voz/interpretar", data={"transcripcion": "¿Cuáles son los productos con mayor movimiento?"})
 
     assert all(r.status_code == 200 for r in (total_productos, total_unidades, candados, bajos, agotados))
     assert f"Hay {len(productos)} productos activos registrados" in total_productos.text
+    assert f"{sum(stock_antes.values())} unidades de stock en total" in total_productos.text
+    assert "Actualmente tienes 2 candados" in pregunta_codigo.text
+    assert "P003" in resumen.text
+    assert "No hay movimientos confirmados" in mayores.text
     assert f"Hay {sum(stock_antes.values())} unidades registradas en total" in total_unidades.text
     assert "Actualmente tienes 2 candados registrados" in candados.text
     assert "Productos con stock bajo:" in bajos.text and "código P003, 2 unidades" in bajos.text

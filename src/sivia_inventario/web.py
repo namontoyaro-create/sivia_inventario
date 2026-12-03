@@ -37,7 +37,8 @@ from sivia_inventario.preparacion_v2 import (
     registrar_aprobaciones,
 )
 from sivia_inventario.repositorio_inventario import (MovimientoNoDisponible, actualizar_producto, buscar_productos_global, buscar_productos_voz, confirmar_movimiento, crear_producto, crear_solicitud_movimiento, eliminar_producto, guardar_verificacion, hay_verificaciones_simuladas, listar_alertas, listar_alertas_discrepancia_recurrente_ia, listar_alertas_salida_inusual, listar_categorias, listar_movimientos, listar_presentaciones, listar_productos, listar_productos_por_clase, listar_sesiones_verificacion, obtener_sesion_verificacion, obtener_producto, resumen_dashboard, stock_por_categoria, actividad_dashboard)
-from sivia_inventario.asistente_voz_logica import interpretar_instruccion
+from sivia_inventario.asistente_voz_logica import interpretar_instruccion, normalizar
+from sivia_inventario.repositorio_inventario import guardar_conteo_voz, cancelar_solicitud_movimiento
 from sivia_inventario.voz import ErrorAudio, FORMATOS_AUDIO, transcribir_audio, validar_audio
 from sivia_inventario.imagenes import validar_contenido_imagen
 from sivia_inventario.seguridad_archivos import resolver_ruta_controlada
@@ -105,6 +106,10 @@ def contexto_voz(request: Request, **extra):
 
 def nombre_para_cantidad(producto, cantidad: int) -> str:
     nombre = producto.producto.lower()
+    presentacion = producto.presentacion.lower()
+    if presentacion in {"bolsa", "caja"}:
+        envase = presentacion if cantidad == 1 else presentacion + "s"
+        return f"{envase} de {nombre}"
     return nombre if cantidad == 1 or nombre.endswith("s") else f"{nombre}s"
 
 
@@ -171,7 +176,7 @@ async def proteger_aplicacion(request: Request, call_next):
     rol = usuario.rol
     solo_administrador = ruta.startswith(("/usuarios", "/entrenamiento-ia", "/verificar/tecnico"))
     escritura_inventario = ruta.startswith("/inventario/") and request.method != "GET"
-    confirmar_movimiento = ruta == "/asistente-voz/confirmar"
+    confirmar_movimiento = ruta in {"/asistente-voz/confirmar", "/asistente-voz/cancelar-movimiento"}
     if rol != "administrador" and (solo_administrador or escritura_inventario or confirmar_movimiento):
         return respuesta_sin_permiso(request, "Tu perfil no tiene permiso para realizar esta acción.")
     if rol == "auditor" and request.method != "GET":
@@ -912,7 +917,8 @@ async def transcribir_instruccion_voz(request: Request, audio: UploadFile | None
         ruta_temporal = await run_in_threadpool(crear_audio_temporal, contenido, extension)
         validar_audio(ruta_temporal, len(contenido))
         texto = await run_in_threadpool(transcribir_audio, ruta_temporal)
-        return JSONResponse({"ok": True, "transcripcion": texto})
+        interpretacion = interpretar_instruccion(texto)
+        return JSONResponse({"ok": True, "transcripcion": texto, "es_consulta": interpretacion.tipo in {"consulta", "consulta_detalle", "consulta_general"}, "requiere_aclaracion_tipo": interpretacion.tipo == "registro_ambiguo"})
     except ErrorAudio as error:
         # El detalle puede contener texto proveniente del decodificador o archivo.
         REGISTRO.warning("Audio no transcrito por validación o decodificación.")
@@ -934,6 +940,8 @@ def bienvenida(request: Request):
 @app.post("/asistente-voz/interpretar", response_class=HTMLResponse)
 def interpretar_voz(request: Request, transcripcion: str = Form("")):
     interpretacion = interpretar_instruccion(transcripcion)
+    if interpretacion.tipo == "registro_ambiguo":
+        return contexto_voz(request, transcripcion=transcripcion, elegir_tipo=True, respuesta="¿Es una entrada, una salida o un conteo de verificación?")
     if interpretacion.tipo == "aclaracion":
         return contexto_voz(request, transcripcion=transcripcion, respuesta=interpretacion.mensaje)
     if interpretacion.tipo == "consulta_general":
@@ -947,8 +955,11 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
             else:
                 respuesta = "No hay movimientos confirmados en el historial."
             return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta)
-        if interpretacion.operacion == "movimientos":
+        if interpretacion.operacion in {"movimientos", "entradas", "salidas"}:
             movimientos = listar_movimientos()
+            if interpretacion.operacion in {"entradas", "salidas"}:
+                tipo = "entrada" if interpretacion.operacion == "entradas" else "salida"
+                movimientos = [m for m in movimientos if m["operacion"] == tipo]
             if not movimientos:
                 respuesta = "No hay movimientos registrados."
             else:
@@ -1009,7 +1020,11 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
         return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta)
     coincidencias = buscar_productos_voz(interpretacion.termino_producto or "")
     if not coincidencias:
-        return contexto_voz(request, transcripcion=transcripcion, respuesta="No se encontró ese producto.")
+        import re
+        limpio = normalizar(transcripcion)
+        encontrado = re.search(r"(?:cuantos|cuantas|cuanto|cuanta)\s+(?:de\s+)?([a-z]+)", limpio)
+        nombre = encontrado.group(1).rstrip("s") if encontrado and encontrado.group(1) not in {"producto", "productos", "stock", "unidad", "unidades"} else "ese producto"
+        return contexto_voz(request, transcripcion=transcripcion, respuesta=f"No encontré {nombre} en el catálogo.")
     if interpretacion.tipo == "consulta_detalle":
         if len(coincidencias) != 1:
             return contexto_voz(request, transcripcion=transcripcion, respuesta=f"Hay {len(coincidencias)} productos coincidentes. Indica el código o SKU para consultar los detalles de uno.", consulta_productos=coincidencias)
@@ -1023,21 +1038,81 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
     if interpretacion.tipo == "consulta":
         if len(coincidencias) == 1:
             producto = coincidencias[0]
-            respuesta = f"Actualmente tienes {producto.stock_registrado} {nombre_para_cantidad(producto, producto.stock_registrado)} registrados. Presentación: {producto.presentacion}."
+            if producto.stock_registrado == 0:
+                respuesta = f"{producto.producto}, presentación {producto.presentacion}, tiene 0 unidades en stock."
+            else:
+                respuesta = f"Actualmente tienes {producto.stock_registrado} {nombre_para_cantidad(producto, producto.stock_registrado)} registrados. Presentación: {producto.presentacion}."
         else:
             respuesta = "Se encontraron varios productos coincidentes. Revisa las existencias por separado."
         return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_productos=coincidencias)
+    if interpretacion.tipo == "registro":
+        if len(coincidencias) > 1:
+            return contexto_voz(request, transcripcion=transcripcion, seleccion_productos=coincidencias, operacion="conteo", cantidad=interpretacion.cantidad)
+        return preparar_conteo_voz(request, transcripcion, coincidencias[0], interpretacion.cantidad)
     if len(coincidencias) > 1:
         return contexto_voz(request, transcripcion=transcripcion, respuesta="Selecciona el producto exacto antes de continuar.", seleccion_productos=coincidencias, operacion=interpretacion.operacion, cantidad=interpretacion.cantidad)
     return preparar_movimiento_voz(request, transcripcion, interpretacion.operacion or "", interpretacion.cantidad or 0, coincidencias[0].id)
+
+
+@app.post("/asistente-voz/tipo", response_class=HTMLResponse)
+def elegir_tipo_voz(request: Request, transcripcion: str = Form(""), tipo: str = Form("")):
+    interpretacion = interpretar_instruccion(transcripcion)
+    if interpretacion.tipo != "registro_ambiguo" or tipo not in {"entrada", "salida", "conteo"}:
+        return contexto_voz(request, transcripcion=transcripcion, respuesta="No se pudo preparar ese registro. Revisa la instrucción.")
+    return interpretar_voz(request, transcripcion=f"{transcripcion} {tipo}")
+
+
+def preparar_conteo_voz(request: Request, transcripcion: str, producto, cantidad: int):
+    token = SERIALIZADOR_REVISION_PENDIENTE.dumps({
+        "proposito": "conteo_voz", "id": uuid4().hex, "producto": producto.id,
+        "cantidad": cantidad, "propietario": _identidad_revision(request),
+    })
+    return contexto_voz(request, transcripcion=transcripcion, conteo_voz={"token": token, "producto": producto, "cantidad": cantidad})
+
+
+@app.post("/asistente-voz/confirmar-conteo", response_class=HTMLResponse)
+def confirmar_conteo_voz(request: Request, token: str = Form("")):
+    try:
+        contenido = SERIALIZADOR_REVISION_PENDIENTE.loads(token, max_age=900)
+        if not isinstance(contenido, dict) or contenido.get("proposito") != "conteo_voz":
+            raise ValueError
+        if contenido.get("propietario") != _identidad_revision(request):
+            raise ValueError
+        if contenido.get("id") in request.session.get("conteos_cancelados", []):
+            raise ValueError
+        codigo = guardar_conteo_voz(contenido["producto"], contenido["cantidad"], contenido["id"])
+    except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
+        return contexto_voz(request, respuesta="No se pudo confirmar el conteo. Revisa la instrucción e inténtalo nuevamente.")
+    return contexto_voz(request, respuesta=f"Conteo manual registrado en {codigo}. El stock no cambió.")
+
+
+@app.post("/asistente-voz/cancelar-conteo", response_class=HTMLResponse)
+def cancelar_conteo_voz(request: Request, token: str = Form("")):
+    try:
+        contenido = SERIALIZADOR_REVISION_PENDIENTE.loads(token, max_age=900)
+        if contenido.get("proposito") != "conteo_voz" or contenido.get("propietario") != _identidad_revision(request):
+            raise ValueError
+        cancelados = request.session.get("conteos_cancelados", [])[-19:]
+        request.session["conteos_cancelados"] = cancelados + [contenido["id"]]
+    except (BadSignature, SignatureExpired, AttributeError, KeyError, TypeError, ValueError):
+        return contexto_voz(request, respuesta="No se pudo cancelar el conteo.")
+    return contexto_voz(request, respuesta="Conteo cancelado. El stock no cambió.")
+
+
+@app.post("/asistente-voz/cancelar-movimiento", response_class=HTMLResponse)
+def cancelar_movimiento_voz(request: Request, token: str = Form("")):
+    cancelada = cancelar_solicitud_movimiento(token)
+    return contexto_voz(request, respuesta="Movimiento cancelado. El stock no cambió." if cancelada else "La solicitud ya no está pendiente.")
 
 
 @app.post("/asistente-voz/preparar", response_class=HTMLResponse)
 def preparar_movimiento_seleccionado(request: Request, transcripcion: str = Form(""), operacion: str = Form(""), cantidad: int = Form(0), producto_id: str = Form("")):
     interpretacion = interpretar_instruccion(transcripcion)
     candidatos = buscar_productos_voz(interpretacion.termino_producto or "")
-    if interpretacion.tipo != "movimiento" or operacion != interpretacion.operacion or cantidad != interpretacion.cantidad or producto_id not in {producto.id for producto in candidatos}:
+    if interpretacion.tipo not in {"movimiento", "registro"} or operacion != interpretacion.operacion or cantidad != interpretacion.cantidad or producto_id not in {producto.id for producto in candidatos}:
         return contexto_voz(request, transcripcion=transcripcion, respuesta="La selección no coincide con la instrucción. Corrige el texto e inténtalo nuevamente.")
+    if operacion == "conteo":
+        return preparar_conteo_voz(request, transcripcion, next(p for p in candidatos if p.id == producto_id), cantidad)
     return preparar_movimiento_voz(request, transcripcion, operacion, cantidad, producto_id)
 
 

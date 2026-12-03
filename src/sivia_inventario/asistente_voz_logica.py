@@ -38,7 +38,8 @@ class InterpretacionVoz:
 
 def extraer_cantidad(texto: str) -> tuple[int | None, str | None]:
     encontrados: list[int] = []
-    for token in normalizar(texto).split():
+    texto = re.sub(r"\b(?:un|una)\s+(?=entrada|salida|ingreso|retiro|conteo|verificacion\b)", "", normalizar(texto))
+    for token in texto.split():
         if token.isdigit():
             encontrados.append(int(token))
         elif token in NUMEROS:
@@ -59,6 +60,8 @@ def interpretar_instruccion(texto: str) -> InterpretacionVoz:
     palabras = set(limpio.split())
     if limpio in {"que haces", "que puedes hacer", "cuales son tus funciones"}:
         return InterpretacionVoz("consulta_general", operacion="ayuda")
+    if palabras & {"entradas", "salidas"} and palabras & {"cuantas", "cuantos", "cuales", "que", "dime", "ultimas", "ultimos", "recientes", "mostrar", "muestra"}:
+        return InterpretacionVoz("consulta_general", operacion="entradas" if "entradas" in palabras else "salidas")
     if palabras & {"movimiento", "movimientos"} and palabras & {"mayor", "mas"}:
         return InterpretacionVoz("consulta_general", operacion="mayor_movimiento")
     if ("stock" in palabras and ("total" in palabras or limpio in {"cuanto stock tenemos", "cuanto stock hay"})
@@ -72,6 +75,19 @@ def interpretar_instruccion(texto: str) -> InterpretacionVoz:
         if re.search(r"\bmovimientos?\s+(?:de|del)\s+(?!(?:inventario|stock)\b)", limpio):
             return InterpretacionVoz("aclaracion", mensaje="Solo puedo mostrar movimientos generales. Consulta el historial para filtrar por producto.")
         return InterpretacionVoz("consulta_general", operacion="movimientos")
+    if palabras & {"registrar", "registra", "registrame", "registreme"}:
+        cantidad, error = extraer_cantidad(limpio)
+        if error:
+            return InterpretacionVoz("aclaracion", mensaje=error)
+        entrada = bool(palabras & {"entrada", "ingreso"})
+        salida = bool(palabras & {"salida", "retiro"})
+        conteo = bool(palabras & {"conteo", "verificacion"})
+        if sum((entrada, salida, conteo)) > 1:
+            return InterpretacionVoz("aclaracion", mensaje="Indica un solo tipo de registro.")
+        if conteo:
+            return InterpretacionVoz("registro", "conteo", cantidad, limpio)
+        if not entrada and not salida:
+            return InterpretacionVoz("registro_ambiguo", cantidad=cantidad, termino_producto=limpio)
     if palabras & {"verificacion", "verificaciones"}:
         if re.search(r"\bverificaciones?\s+(?:de|del)\s+(?!(?:inventario|stock)\b)", limpio):
             return InterpretacionVoz("aclaracion", mensaje="Solo puedo resumir verificaciones generales. Usa el historial para filtrar por producto.")
@@ -107,7 +123,8 @@ def interpretar_instruccion(texto: str) -> InterpretacionVoz:
                 return InterpretacionVoz("consulta", termino_producto=limpio)
             return InterpretacionVoz("consulta_general", operacion="productos")
     if palabras & {"unidades", "unidad"} and palabras & {"cuantas", "cuantos", "cantidad", "total"} and palabras & {"total", "inventario"}:
-        return InterpretacionVoz("consulta_general", operacion="unidades")
+        generales = {"unidad", "unidades", "cuantas", "cuantos", "cantidad", "total", "inventario", "en", "el", "de", "del", "la", "las", "tenemos", "tengo", "hay", "registradas", "registrados", "actualmente"}
+        return InterpretacionVoz("consulta" if palabras - generales else "consulta_general", operacion=None if palabras - generales else "unidades", termino_producto=limpio if palabras - generales else None)
     if ("productos" in palabras and palabras & {"cuales", "que", "dime", "lista", "listar", "mostrar", "muestra", "ver"}
             and palabras & {"catalogo", "inventario", "registrados", "agregados", "todos", "existentes"}):
         return InterpretacionVoz("consulta_general", operacion="catalogo")
@@ -127,7 +144,7 @@ def coincide_producto(termino: str, producto) -> bool:
     if producto.codigo_producto:
         candidatos.add(normalizar(producto.codigo_producto))
     candidatos.add(normalizar(producto.id))
-    for valor in (producto.familia, producto.sku, producto.codigo_barras):
+    for valor in (producto.familia, producto.sku, producto.codigo_barras, producto.marca, producto.modelo, producto.tamano):
         if valor:
             candidatos.add(normalizar(valor))
     palabras_texto = {palabra.rstrip("s") for palabra in texto.split() if len(palabra) > 3}

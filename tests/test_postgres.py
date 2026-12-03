@@ -724,3 +724,17 @@ def test_postgres_flujo_web_correccion_y_stock(postgres_local_aislado, tmp_path,
     finally:
         with conectar(url) as conexion:
             conexion.execute("DELETE FROM usuarios WHERE usuario=?", (usuario,))
+
+def test_postgres_conteo_voz_idempotente_y_stock_intacto(postgres_local_aislado):
+    from concurrent.futures import ThreadPoolExecutor
+    from sivia_inventario.repositorio_inventario import guardar_conteo_voz, obtener_producto, obtener_sesion_verificacion
+    url, producto = postgres_local_aislado
+    inicial = obtener_producto(producto, url).stock_registrado
+    identificador = uuid4().hex
+    with ThreadPoolExecutor(max_workers=2) as grupo:
+        codigos = list(grupo.map(lambda _: guardar_conteo_voz(producto, 3, identificador, url), range(2)))
+    assert codigos[0] == codigos[1]
+    detalle = obtener_sesion_verificacion(codigos[0], url)
+    assert detalle['productos'][0]['cantidad_detectada'] == 3
+    assert detalle['productos'][0]['cantidad_yolo'] is None
+    assert obtener_producto(producto, url).stock_registrado == inicial

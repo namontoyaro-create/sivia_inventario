@@ -65,4 +65,4 @@ def test_endpoint_recibe_el_campo_audio_y_responde_json(monkeypatch):
     with TestClient(app) as cliente:
         respuesta = cliente.post("/asistente-voz/transcribir", files={"audio": ("voz.wav", contenido.getvalue(), "audio/wav")})
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"ok": True, "transcripcion": "consulta de prueba"}
+    assert respuesta.json() == {"ok": True, "transcripcion": "consulta de prueba", "es_consulta": True, "requiere_aclaracion_tipo": False}

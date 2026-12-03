@@ -100,8 +100,8 @@
       texto.value = cuerpo.transcripcion;
       resultado.hidden = false;
       actualizarEstado('resultado', 'Transcripci\u00f3n completada. Revisa el texto antes de interpretarlo.');
-      // Solo las preguntas se consultan automáticamente; las operaciones siguen requiriendo revisión.
-      if (/^¿?\s*(qué|que|cuál|cual|cuáles|cuales|cuánto|cuanto|cuántos|cuantos|dime)(\s|$)/i.test(texto.value.trim()) && !/\b(entrada|salida|registrar|agregar|retirar|ajustar)\b/i.test(texto.value)) void interpretar();
+      // El servidor clasifica la instruccion; nunca ejecuta movimientos automaticamente.
+      if (cuerpo.es_consulta || cuerpo.requiere_aclaracion_tipo) await interpretar();
     } catch (error) {
       mostrarError(error.message || 'No se pudo transcribir el audio.');
       return;

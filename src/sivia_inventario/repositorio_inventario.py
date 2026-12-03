@@ -391,6 +391,28 @@ def listar_verificaciones(ruta: Path = RUTA_BASE_DATOS) -> list[dict]:
     return [dict(fila) for fila in filas]
 
 
+def guardar_conteo_voz(producto_id: str, cantidad: int, identificador: str, ruta: Path = RUTA_BASE_DATOS) -> str:
+    """Guarda un conteo manual confirmado una sola vez sin modificar existencias."""
+    if type(cantidad) is not int or not 1 <= cantidad <= 1000 or not re.fullmatch(r"[0-9a-f]{32}", identificador):
+        raise ValueError("Conteo no v?lido.")
+    nombre = "conteo-voz:" + identificador
+    with conectar(ruta) as conexion:
+        conexion.execute("BEGIN IMMEDIATE")
+        if es_url_postgres(ruta) or (ruta == RUTA_BASE_DATOS and usa_postgres()):
+            conexion.execute("SELECT pg_advisory_xact_lock(87421036)")
+        anterior = conexion.execute("SELECT codigo_verificacion FROM sesiones_verificacion WHERE nombre=?", (nombre,)).fetchone()
+        if anterior:
+            return anterior["codigo_verificacion"]
+        producto = conexion.execute("SELECT id,stock_registrado FROM productos WHERE id=? AND activo=1", (producto_id,)).fetchone()
+        if not producto:
+            raise ValueError("El producto ya no est? disponible.")
+        sesion = conexion.execute("INSERT INTO sesiones_verificacion(nombre,alcance,estado,detector,alcance_confirmado,finalizada_en) VALUES (?,?,'finalizada','manual',0,CURRENT_TIMESTAMP)", (nombre,"Conteo manual por voz; alcance parcial"))
+        codigo = f"VER-{sesion.lastrowid:04d}"
+        conexion.execute("UPDATE sesiones_verificacion SET codigo_verificacion=? WHERE id=?", (codigo,sesion.lastrowid))
+        conexion.execute("INSERT INTO verificaciones(sesion_id,producto_id,stock_registrado,cantidad_detectada,cantidad_yolo,diferencia,estado) VALUES (?,?,?,?,?,?,?)", (sesion.lastrowid,producto_id,producto["stock_registrado"],cantidad,None,0,"no_concluyente"))
+        return codigo
+
+
 def listar_sesiones_verificacion(ruta: Path = RUTA_BASE_DATOS, *, fecha_desde: str | None = None,
                                  fecha_hasta: str | None = None,
                                  producto_id: str | None = None) -> list[dict]:
@@ -659,6 +681,12 @@ def obtener_solicitud_movimiento(token: str, ruta: Path = RUTA_BASE_DATOS) -> di
     datos = dict(fila)
     datos["stock_resultante"] = datos["stock_registrado"] + datos["cantidad"] if datos["operacion"] == "entrada" else datos["stock_registrado"] - datos["cantidad"]
     return datos
+
+
+def cancelar_solicitud_movimiento(token: str, ruta: Path = RUTA_BASE_DATOS) -> bool:
+    with conectar(ruta) as conexion:
+        resultado = conexion.execute("UPDATE solicitudes_voz SET estado='cancelada' WHERE token=? AND estado='pendiente'", (token,))
+        return bool(resultado.rowcount)
 
 
 def confirmar_movimiento(token: str, ruta: Path = RUTA_BASE_DATOS) -> dict:

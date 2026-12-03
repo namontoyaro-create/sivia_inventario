@@ -154,3 +154,19 @@ def test_sinonimos_detalles_movimientos_y_verificaciones_con_datos_ficticios(tmp
         assert "ajustes por voz no están disponibles" in ajuste
         assert "Confirmar operación" not in ajuste
     assert {p.id: p.stock_registrado for p in repo.listar_productos(base)} == stock_antes
+
+def test_voz_cajas_y_bolsas_de_clavos(tmp_path, monkeypatch):
+    base = tmp_path / 'voz.db'
+    inicializar_base_datos(base)
+    monkeypatch.setattr(web, 'inicializar_base_datos', lambda: None)
+    monkeypatch.setattr(web, 'listar_movimientos', lambda: [])
+    monkeypatch.setattr(web, 'buscar_productos_voz', lambda texto: repo.buscar_productos_voz(texto, base))
+    with TestClient(web.app) as cliente:
+        for pregunta, cantidad, presentacion in [
+            ('¿Cuántos productos de caja de clavos tenemos?', '8', 'Caja'),
+            ('¿Cuántos clavos de bolsa tenemos registrados?', '30', 'Bolsa'),
+        ]:
+            respuesta = cliente.post('/asistente-voz/interpretar', data={'transcripcion': pregunta})
+            assert respuesta.status_code == 200
+            assert f'Actualmente tienes {cantidad}' in respuesta.text
+            assert f'Presentación: {presentacion}' in respuesta.text

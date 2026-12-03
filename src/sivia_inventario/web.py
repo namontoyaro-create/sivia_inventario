@@ -14,7 +14,7 @@ import time
 from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -36,7 +36,7 @@ from sivia_inventario.preparacion_v2 import (
     registrar_procedencia_imagen,
     registrar_aprobaciones,
 )
-from sivia_inventario.repositorio_inventario import (MovimientoNoDisponible, actualizar_producto, buscar_productos_global, buscar_productos_voz, confirmar_movimiento, crear_producto, crear_solicitud_movimiento, eliminar_producto, guardar_verificacion, listar_alertas, listar_alertas_discrepancia_recurrente_ia, listar_alertas_salida_inusual, listar_categorias, listar_movimientos, listar_presentaciones, listar_productos, listar_productos_por_clase, listar_sesiones_verificacion, obtener_sesion_verificacion, obtener_producto, resumen_dashboard, stock_por_categoria, actividad_dashboard)
+from sivia_inventario.repositorio_inventario import (MovimientoNoDisponible, actualizar_producto, buscar_productos_global, buscar_productos_voz, confirmar_movimiento, crear_producto, crear_solicitud_movimiento, eliminar_producto, guardar_verificacion, hay_verificaciones_simuladas, listar_alertas, listar_alertas_discrepancia_recurrente_ia, listar_alertas_salida_inusual, listar_categorias, listar_movimientos, listar_presentaciones, listar_productos, listar_productos_por_clase, listar_sesiones_verificacion, obtener_sesion_verificacion, obtener_producto, resumen_dashboard, stock_por_categoria, actividad_dashboard)
 from sivia_inventario.asistente_voz_logica import interpretar_instruccion
 from sivia_inventario.voz import ErrorAudio, FORMATOS_AUDIO, transcribir_audio, validar_audio
 from sivia_inventario.imagenes import validar_contenido_imagen
@@ -758,6 +758,7 @@ def inicio(request: Request):
         "movimientos_fecha": actividad["por_fecha"], "movimientos_recientes": actividad["recientes"],
         "productos_mayor_movimiento": actividad["mayores"], "alertas_stock": actividad["alertas_stock"],
         "maximo_movimiento": maximo_movimiento, "donut": donut,
+        "verificaciones_simuladas": hay_verificaciones_simuladas(),
     })
 
 
@@ -941,7 +942,7 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
         if interpretacion.operacion == "mayor_movimiento":
             mayores = actividad_dashboard()["mayores"]
             if mayores:
-                detalles = "; ".join(f"{m['producto']}, {m['total']} unidades" for m in mayores[:3])
+                detalles = "; ".join(f"{m['producto']}, {m['total']} unidades{' incluyendo actividad simulada' if m.get('simulado') else ''}" for m in mayores[:3])
                 respuesta = f"En todo el historial, los productos con mayor movimiento son: {detalles}."
             else:
                 respuesta = "No hay movimientos confirmados en el historial."
@@ -951,7 +952,7 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
             if not movimientos:
                 respuesta = "No hay movimientos registrados."
             else:
-                detalles = "; ".join(f"{m['operacion']} de {m['cantidad']} de {m['producto']}, fecha {m['confirmado_en']}" for m in movimientos[:3])
+                detalles = "; ".join(f"{'movimiento simulado: ' if m.get('simulado') else ''}{m['operacion']} de {m['cantidad']} de {m['producto']}, fecha {m['confirmado_en']}" for m in movimientos[:3])
                 respuesta = f"Hay {len(movimientos)} movimientos. Los más recientes: {detalles}."
             return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_movimientos=movimientos[:5])
         if interpretacion.operacion == "verificaciones":
@@ -959,7 +960,7 @@ def interpretar_voz(request: Request, transcripcion: str = Form("")):
             if not sesiones:
                 respuesta = "No hay verificaciones registradas."
             else:
-                codigos = ", ".join(str(s["codigo"]) for s in sesiones[:3])
+                codigos = ", ".join(str(s["codigo"]) + (" simulada" if str(s["codigo"]).startswith("SIM-DEMO-") else "") for s in sesiones[:3])
                 respuesta = f"Hay {len(sesiones)} verificaciones registradas. Las más recientes: {codigos}. Una captura no representa necesariamente todo el stock."
             return contexto_voz(request, transcripcion=transcripcion, respuesta=respuesta, consulta_verificaciones=sesiones[:5])
         if interpretacion.operacion == "alertas":
@@ -1265,6 +1266,8 @@ async def guardar_revision(request: Request, revision_token: str = Form(), alcan
     if revision_confirmada != "si":
         return HTMLResponse("Confirma que revisaste las detecciones antes de guardar.", 400)
     identificador_revision, revision = revision_pendiente
+    if revision.get("guardada"):
+        return RedirectResponse("/historial?mensaje=guardado", 303)
     evidencia_ruta = str(revision["evidencia_ruta"])
     resultado_ruta = str(revision["resultado_ruta"])
     detector = str(revision["detector"])
@@ -1330,7 +1333,7 @@ async def guardar_revision(request: Request, revision_token: str = Form(), alcan
                 return HTMLResponse("El producto agregado manualmente no existe o no está activo.", 400)
             clases_corregidas.add(obtener_producto(producto_manual).clase_ia)
             hay_correccion_humana = True
-            conteos[producto_manual] = conteos.get(producto_manual, 0) + cantidad
+            conteos[producto_manual] = cantidad
     except ValueError:
         return HTMLResponse("Cada cantidad manual debe ser un entero entre 1 y 1000.", 400)
     if not conteos:
@@ -1363,7 +1366,7 @@ async def guardar_revision(request: Request, revision_token: str = Form(), alcan
                 "No se pudo enviar la corrección humana a Entrenamiento IA: verificación=%s",
                 codigo_verificacion,
             )
-    REVISIONES_PENDIENTES.pop(identificador_revision, None)
+    revision["guardada"] = True
     return RedirectResponse("/historial?mensaje=guardado", 303)
 
     try:
@@ -1411,6 +1414,30 @@ def detalle_historial(request: Request, codigo: str):
     if not sesion:
         return HTMLResponse("Verificación no encontrada", 404)
     return plantillas.TemplateResponse(request, "detalle_verificacion.html", {"pagina": "historial", "sesion": sesion})
+
+
+@app.get("/historial/{codigo}/evidencia/{tipo}")
+def evidencia_historial(request: Request, codigo: str, tipo: str):
+    if tipo not in {"original", "resultado"}:
+        return HTMLResponse("Evidencia no disponible.", 404)
+    sesion = obtener_sesion_verificacion(codigo)
+    valor = sesion.get("ruta_evidencia" if tipo == "original" else "ruta_resultado") if sesion else None
+    if not valor:
+        return HTMLResponse("Evidencia no disponible.", 404)
+    if valor.startswith("data:image/"):
+        try:
+            cabecera, contenido = valor.split(",", 1)
+            tipo_imagen = cabecera.removeprefix("data:").removesuffix(";base64")
+            if tipo_imagen not in {"image/jpeg", "image/png", "image/webp"} or not cabecera.endswith(";base64"):
+                raise ValueError
+            return Response(base64.b64decode(contenido, validate=True), media_type=tipo_imagen, headers={"X-Content-Type-Options": "nosniff"})
+        except (ValueError, TypeError):
+            return HTMLResponse("Evidencia no disponible.", 404)
+    try:
+        archivo = resolver_ruta_controlada(valor, RAIZ, "datos/evidencias", extensiones=EXTENSIONES_IMAGEN)
+    except ValueError:
+        return HTMLResponse("Esta evidencia ya no está disponible en el servidor.", 404)
+    return FileResponse(archivo, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/alertas", response_class=HTMLResponse)

@@ -1,0 +1,12 @@
+{
+  "descripcion": "Ejemplos ficticios para una exposición académica. No representan movimientos reales ni resultados de YOLO.",
+  "destino_autorizado": "sivia-demo",
+  "simulado": true,
+  "movimientos": [
+    {"producto_id": "P003", "operacion": "entrada", "cantidad": 2, "origen": "ejemplo_simulado"},
+    {"producto_id": "P005", "operacion": "salida", "cantidad": 1, "origen": "ejemplo_simulado"}
+  ],
+  "verificaciones": [
+    {"producto_id": "P003", "cantidad_confirmada": 1, "procedencia": "ejemplo_simulado", "detector": "manual", "alcance_confirmado": false}
+  ]
+}

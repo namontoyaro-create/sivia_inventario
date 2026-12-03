@@ -52,6 +52,6 @@ def test_ajuste_exige_aclaracion_y_categoria_no_es_total_general():
     assert interpretar_instruccion("Ajustar inventario de 5 candados").tipo == "aclaracion"
     assert interpretar_instruccion("¿Cuántos productos de categoría cerrajería tenemos?").tipo == "consulta"
     assert interpretar_instruccion("¿Qué tiempo hace hoy?").tipo == "aclaracion"
-    assert interpretar_instruccion("¿Cuántos productos de candado tenemos?").tipo == "aclaracion"
+    assert interpretar_instruccion("¿Cuántos productos de candado tenemos?").tipo == "consulta"
     assert interpretar_instruccion("Mostrar últimos movimientos de candados").tipo == "aclaracion"
     assert interpretar_instruccion("¿Qué productos de categoría cerrajería tienen stock bajo?").tipo == "aclaracion"

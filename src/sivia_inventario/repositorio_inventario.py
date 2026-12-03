@@ -1,5 +1,7 @@
 """Consultas de inventario usadas por la aplicación web."""
 
+import base64
+import mimetypes
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import math
@@ -9,7 +11,7 @@ from uuid import uuid4
 
 from sivia_inventario.base_datos import RAIZ, RUTA_BASE_DATOS, conectar
 from sivia_inventario.postgres import es_url_postgres, usa_postgres
-from sivia_inventario.seguridad_archivos import sha256_archivo_controlado
+from sivia_inventario.seguridad_archivos import sha256_archivo_controlado, resolver_ruta_controlada
 from sivia_inventario.categorias import CATALOGO
 
 
@@ -327,6 +329,17 @@ def guardar_verificacion(nombre: str, evidencia_ruta: str, conteos: dict[str, in
         evidencia_ruta, raiz_archivos, "datos/evidencias",
         extensiones={".jpg", ".jpeg", ".png", ".webp"},
     )
+    if es_url_postgres(ruta) or (ruta == RUTA_BASE_DATOS and usa_postgres()):
+        def persistir_imagen(valor):
+            if not valor:
+                return None
+            archivo = resolver_ruta_controlada(valor, raiz_archivos, "datos/evidencias", extensiones={".jpg", ".jpeg", ".png", ".webp"})
+            tipo = mimetypes.guess_type(archivo.name)[0]
+            if tipo not in {"image/jpeg", "image/png", "image/webp"}:
+                raise ValueError("Imagen de evidencia no válida.")
+            return f"data:{tipo};base64," + base64.b64encode(archivo.read_bytes()).decode("ascii")
+        evidencia_ruta = persistir_imagen(evidencia_ruta)
+        evidencia_resultado = persistir_imagen(evidencia_resultado)
     with conectar(ruta) as conexion:
         sesion = conexion.execute(
             "INSERT INTO sesiones_verificacion(nombre, alcance, estado, detector, alcance_confirmado, finalizada_en) "
@@ -399,7 +412,7 @@ def listar_sesiones_verificacion(ruta: Path = RUTA_BASE_DATOS, *, fecha_desde: s
     with conectar(ruta) as conexion:
         filas = conexion.execute(
             "SELECT s.id, COALESCE(s.codigo_verificacion, printf('VER-%04d', s.id)) AS codigo, "
-            "s.finalizada_en, s.detector, s.alcance, s.alcance_confirmado, c.ruta_evidencia, c.ruta_resultado, c.procedencia, "
+            "s.finalizada_en, s.detector, s.alcance, s.alcance_confirmado, CASE WHEN substr(c.ruta_evidencia,1,5)='data:' THEN 'persistida' ELSE c.ruta_evidencia END AS ruta_evidencia, c.procedencia, "
             "COALESCE(v.productos_detectados, 0) AS productos_detectados, "
             "COALESCE(v.objetos_yolo, 0) AS objetos_yolo, COALESCE(v.objetos_confirmados, 0) AS objetos_confirmados, "
             "COALESCE(v.diferencias, 0) AS diferencias "
@@ -412,7 +425,14 @@ def listar_sesiones_verificacion(ruta: Path = RUTA_BASE_DATOS, *, fecha_desde: s
             f"{where} ORDER BY s.id DESC",
             parametros,
         ).fetchall()
-    return [dict(fila) for fila in filas]
+        productos_sesion = conexion.execute(
+            "SELECT v.sesion_id,p.producto,p.presentacion,v.cantidad_yolo,v.cantidad_detectada "
+            "FROM verificaciones v JOIN productos p ON p.id=v.producto_id ORDER BY v.sesion_id, p.producto"
+        ).fetchall()
+    detalle = {}
+    for producto in productos_sesion:
+        detalle.setdefault(producto["sesion_id"], []).append(dict(producto))
+    return [dict(fila) | {"resumen_productos": detalle.get(fila["id"], [])} for fila in filas]
 
 
 def obtener_sesion_verificacion(codigo: str, ruta: Path = RUTA_BASE_DATOS) -> dict | None:
@@ -519,6 +539,11 @@ def resumen_dashboard(ruta: Path = RUTA_BASE_DATOS) -> dict[str, int]:
     }
 
 
+def hay_verificaciones_simuladas(ruta: Path = RUTA_BASE_DATOS) -> bool:
+    with conectar(ruta) as conexion:
+        return bool(conexion.execute("SELECT 1 FROM sesiones_verificacion WHERE substr(codigo_verificacion,1,9)='SIM-DEMO-' LIMIT 1").fetchone())
+
+
 def stock_por_categoria(ruta: Path = RUTA_BASE_DATOS) -> list[dict[str, int | str]]:
     """Suma el stock real registrado por familia, sin inventar categorías."""
     with conectar(ruta) as conexion:
@@ -535,14 +560,14 @@ def actividad_dashboard(ruta: Path = RUTA_BASE_DATOS) -> dict[str, list[dict]]:
     fechas = [(hoy - timedelta(days=desplazamiento)).isoformat() for desplazamiento in range(6, -1, -1)]
     with conectar(ruta) as conexion:
         por_fecha = conexion.execute(
-            "SELECT substr(confirmado_en, 1, 10) AS fecha, operacion, COALESCE(SUM(cantidad), 0) AS cantidad "
+            "SELECT substr(confirmado_en, 1, 10) AS fecha, operacion, COALESCE(SUM(cantidad), 0) AS cantidad, MAX(CASE WHEN substr(codigo_movimiento,1,9) = 'SIM-DEMO-' THEN 1 ELSE 0 END) AS simulado "
             "FROM movimientos_inventario WHERE substr(confirmado_en, 1, 10) >= ? "
             "GROUP BY substr(confirmado_en, 1, 10), operacion",
             (fechas[0],),
         ).fetchall()
         recientes = conexion.execute(
             "SELECT m.codigo_movimiento, m.confirmado_en, p.id AS codigo_producto, p.producto, "
-            "p.imagen_ruta, m.operacion, m.cantidad, m.stock_anterior, m.stock_resultante "
+            "p.imagen_ruta, m.operacion, m.cantidad, m.stock_anterior, m.stock_resultante, substr(m.codigo_movimiento,1,9) = 'SIM-DEMO-' AS simulado "
             "FROM movimientos_inventario m JOIN productos p ON p.id=m.producto_id "
             "ORDER BY m.id DESC LIMIT 5"
         ).fetchall()
@@ -550,7 +575,7 @@ def actividad_dashboard(ruta: Path = RUTA_BASE_DATOS) -> dict[str, list[dict]]:
             "SELECT p.id AS codigo_producto, p.producto, p.imagen_ruta, "
             "COALESCE(SUM(CASE WHEN m.operacion='entrada' THEN m.cantidad ELSE 0 END), 0) AS entradas, "
             "COALESCE(SUM(CASE WHEN m.operacion='salida' THEN m.cantidad ELSE 0 END), 0) AS salidas, "
-            "COALESCE(SUM(m.cantidad), 0) AS total "
+            "COALESCE(SUM(m.cantidad), 0) AS total, MAX(CASE WHEN substr(m.codigo_movimiento,1,9) = 'SIM-DEMO-' THEN 1 ELSE 0 END) AS simulado "
             "FROM movimientos_inventario m JOIN productos p ON p.id=m.producto_id "
             "GROUP BY p.id ORDER BY total DESC, p.producto LIMIT 5"
         ).fetchall()
@@ -559,10 +584,11 @@ def actividad_dashboard(ruta: Path = RUTA_BASE_DATOS) -> dict[str, list[dict]]:
             "FROM productos WHERE activo=1 AND stock_registrado <= stock_minimo "
             "ORDER BY stock_registrado ASC, producto LIMIT 5"
         ).fetchall()
-    mapa = {fecha: {"fecha": fecha, "entradas": 0, "salidas": 0} for fecha in fechas}
+    mapa = {fecha: {"fecha": fecha, "entradas": 0, "salidas": 0, "simulado": False} for fecha in fechas}
     for fila in por_fecha:
         if fila["fecha"] in mapa:
             mapa[fila["fecha"]][f"{fila['operacion']}s"] = fila["cantidad"]
+            mapa[fila["fecha"]]["simulado"] |= bool(fila["simulado"])
     return {
         "por_fecha": list(mapa.values()), "recientes": [dict(fila) for fila in recientes],
         "mayores": [dict(fila) for fila in mayores], "alertas_stock": [dict(fila) for fila in alertas],
@@ -576,7 +602,14 @@ class MovimientoNoDisponible(ValueError):
 def buscar_productos_voz(termino: str, ruta: Path = RUTA_BASE_DATOS) -> list[ProductoInventario]:
     """Busca por código, nombre, clase IA o datos comerciales sin usar YOLO."""
     from sivia_inventario.asistente_voz_logica import coincide_producto
-    return [producto for producto in listar_productos(ruta) if coincide_producto(termino, producto)]
+    from sivia_inventario.asistente_voz_logica import normalizar
+    coincidencias = [producto for producto in listar_productos(ruta) if coincide_producto(termino, producto)]
+    palabras = set(normalizar(termino).split())
+    presentaciones = {"caja", "bolsa", "tubo", "unidad"}
+    solicitadas = {p.rstrip("s") for p in palabras} & presentaciones
+    if solicitadas:
+        coincidencias = [p for p in coincidencias if normalizar(p.presentacion).rstrip("s") in solicitadas]
+    return coincidencias
 
 
 def buscar_productos_global(termino: str, ruta: Path = RUTA_BASE_DATOS) -> list[ProductoInventario]:
@@ -681,7 +714,7 @@ def confirmar_movimiento(token: str, ruta: Path = RUTA_BASE_DATOS) -> dict:
 def listar_movimientos(ruta: Path = RUTA_BASE_DATOS) -> list[dict]:
     with conectar(ruta) as conexion:
         filas = conexion.execute(
-            "SELECT m.codigo_movimiento, m.confirmado_en, p.id AS codigo_producto, p.producto, m.operacion, m.cantidad, m.stock_anterior, m.stock_resultante "
+            "SELECT m.codigo_movimiento, m.confirmado_en, p.id AS codigo_producto, p.producto, m.operacion, m.cantidad, m.stock_anterior, m.stock_resultante, substr(m.codigo_movimiento,1,9) = 'SIM-DEMO-' AS simulado "
             "FROM movimientos_inventario m JOIN productos p ON p.id=m.producto_id ORDER BY m.id DESC"
         ).fetchall()
     return [dict(fila) for fila in filas]

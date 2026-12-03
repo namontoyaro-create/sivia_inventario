@@ -104,7 +104,7 @@ def interpretar_instruccion(texto: str) -> InterpretacionVoz:
         if palabras & {"cuantos", "cuantas", "cantidad", "total"}:
             terminos_generales = {"cuantos", "cuantas", "cantidad", "total", "productos", "producto", "tenemos", "tengo", "hay", "registrado", "registrada", "registrados", "registradas", "agregados", "activos", "diferentes", "distintos", "existentes", "catalogados", "en", "el", "la", "los", "las", "de", "del", "un", "una", "inventario", "catalogo", "ferreteria", "actualmente"}
             if palabras - terminos_generales:
-                return InterpretacionVoz("aclaracion", mensaje="¿Quieres contar productos diferentes o consultar las existencias de un producto? Indica su código para consultar stock.")
+                return InterpretacionVoz("consulta", termino_producto=limpio)
             return InterpretacionVoz("consulta_general", operacion="productos")
     if palabras & {"unidades", "unidad"} and palabras & {"cuantas", "cuantos", "cantidad", "total"} and palabras & {"total", "inventario"}:
         return InterpretacionVoz("consulta_general", operacion="unidades")

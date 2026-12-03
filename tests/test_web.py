@@ -800,3 +800,48 @@ def test_javascript_de_voz_conserva_grabacion_y_transcripcion_automatica():
     assert "grabador.onstop" in script
     assert "iniciarTranscripcion" in script
     assert "fetch('/asistente-voz/transcribir'" in script
+
+def test_correccion_manual_sustituye_cantidad_detectada(tmp_path, monkeypatch):
+    import sivia_inventario.repositorio_inventario as repo
+    base, _, _, token = _configurar_verificacion_temporal(monkeypatch, tmp_path)
+    formulario = _formulario_verificacion(token, manual=True)
+    formulario['cantidad_manual'] = '4'
+    with TestClient(app) as cliente:
+        respuesta = cliente.post('/verificar/guardar', data=formulario, follow_redirects=False)
+    assert respuesta.status_code == 303
+    sesion = repo.listar_sesiones_verificacion(base)[0]
+    detalle = repo.obtener_sesion_verificacion(sesion['codigo'], base)['productos'][0]
+    assert detalle['cantidad_yolo'] == 1
+    assert detalle['cantidad_detectada'] == 4
+    assert repo.obtener_producto('P003', base).stock_registrado == 20
+
+
+def test_evidencia_persistente_en_historial_tras_perder_archivo(tmp_path, monkeypatch):
+    import sivia_inventario.repositorio_inventario as repo
+    import sivia_inventario.web as web
+    from sivia_inventario.base_datos import inicializar_base_datos
+    base = tmp_path / 'prueba.db'
+    inicializar_base_datos(base)
+    archivo = tmp_path / 'datos' / 'evidencias' / 'original.png'
+    archivo.parent.mkdir(parents=True)
+    archivo.write_bytes(b'contenido de imagen de prueba')
+    monkeypatch.setattr(repo, 'es_url_postgres', lambda _ruta: True)
+    codigo = repo.guardar_verificacion('Prueba', 'datos/evidencias/original.png', {'P003': 1}, ruta=base, raiz_evidencias=tmp_path)
+    archivo.unlink()
+    sesion = repo.obtener_sesion_verificacion(codigo, base)
+    monkeypatch.setattr(web, 'obtener_sesion_verificacion', lambda _codigo: sesion)
+    monkeypatch.setattr(web, 'inicializar_base_datos', lambda: None)
+    with TestClient(app) as cliente:
+        respuesta = cliente.get(f'/historial/{codigo}/evidencia/original')
+    assert respuesta.status_code == 200
+    assert respuesta.content == b'contenido de imagen de prueba'
+    assert respuesta.headers['content-type'] == 'image/png'
+
+def test_reenvio_verificacion_no_duplica_guardado(tmp_path, monkeypatch):
+    import sivia_inventario.repositorio_inventario as repo
+    base, _, _, token = _configurar_verificacion_temporal(monkeypatch, tmp_path)
+    with TestClient(app) as cliente:
+        a = cliente.post('/verificar/guardar', data=_formulario_verificacion(token), follow_redirects=False)
+        b = cliente.post('/verificar/guardar', data=_formulario_verificacion(token), follow_redirects=False)
+    assert a.status_code == b.status_code == 303
+    assert len(repo.listar_sesiones_verificacion(base)) == 1
